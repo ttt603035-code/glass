@@ -1,0 +1,113 @@
+name: Build iOS IPA (unsigned)
+
+on:
+  workflow_dispatch:        # Actions tab -> "Build iOS IPA (unsigned)" -> Run workflow
+
+permissions:
+  contents: write           # needed to attach the .ipa to a Release
+
+jobs:
+  build:
+    runs-on: macos-26       # Xcode 26.x: required by Capacitor 8 and for the iOS 26 SDK (system Liquid Glass tab bar)
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Prepare www (HTML + nav shell + local supabase-js + native shim)
+        run: npm run prepare:www
+
+      # 1) NATIVE: SwiftUI TabView = the system iOS 26 Liquid Glass tab bar
+      - name: Build NATIVE tab bar variant (unsigned IPA)
+        id: native
+        continue-on-error: true
+        run: bash scripts/ci/ci.sh build native
+
+      # 2) Prove it on an iOS 26 simulator: install, launch, inspect the view hierarchy, drive the tabs, screenshot
+      - name: Verify on iOS 26 Simulator
+        id: verify
+        if: steps.native.outcome == 'success'
+        continue-on-error: true
+        run: bash scripts/ci/ci.sh verify
+
+      # 3) Only if the native build failed: ship the previous HTML-tab-bar build so you still get an IPA
+      - name: Fallback build (HTML tab bar)
+        id: fallback
+        if: steps.native.outcome != 'success'
+        continue-on-error: true
+        run: bash scripts/ci/ci.sh build web
+
+      - name: Build summary
+        if: always()
+        env:
+          NATIVE_OUTCOME: ${{ steps.native.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          FALLBACK_OUTCOME: ${{ steps.fallback.outcome }}
+        run: |
+          mkdir -p ci-out
+          python3 scripts/ci/ci_tools.py summary
+
+      - name: Zip generated iOS project (for reference)
+        if: always()
+        run: |
+          if [ -d ios ]; then zip -qry ios-project.zip ios -x "ios/App/Pods/*" "ios/App/build/*"; fi
+
+      - name: Upload IPA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: StudyDashboard-ipa
+          path: "*.ipa"
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            ci-out/*.log
+            ci-out/*.txt
+            ci-out/*.env
+            ci-out/*.err
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload simulator verification (report + screenshots)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-verification
+          path: |
+            ci-out/native-report.json
+            ci-out/verify-result.md
+            ci-out/BUILD-SUMMARY.md
+            ci-out/*.png
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload iOS project
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-project
+          path: ios-project.zip
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Publish as GitHub Release (direct .ipa download)
+        if: always()
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: IPA build ${{ github.run_number }}
+          body_path: ci-out/BUILD-SUMMARY.md
+          files: "*.ipa"

@@ -1,0 +1,45 @@
+name: Unpack project.zip
+
+# One-time helper: unzips project.zip (uploaded to the repo root) into the repository and commits the files.
+# (GitHub does not allow this helper to create .github/workflows files — build-ipa.yml is added by hand.)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack
+        run: |
+          test -f project.zip || { echo "project.zip not found in the repository root"; exit 1; }
+          unzip -q -o project.zip -d .
+          rm -f project.zip
+          echo "--- files now in the repo:"
+          find . -path ./.git -prune -o -type f -print | sort
+
+      - name: Check that every file the build needs is there
+        run: |
+          missing=0
+          for f in capacitor.config.json package.json \
+                   native/ios/LGNativeShell.swift \
+                   resources/icon-1024.png resources/splash-2732.png \
+                   scripts/apply-shell.mjs scripts/prepare-www.mjs scripts/patch-ios.sh \
+                   scripts/ci/ci.sh scripts/ci/ci_tools.py \
+                   src/index.html src/native-shim.js src/shell/nav-shell.css src/shell/nav-shell.js \
+                   .github/workflows/build-ipa.yml; do
+            if [ -f "$f" ]; then echo "OK       $f"; else echo "MISSING  $f"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -m "Unpack project" || echo "nothing to commit"
+          git push
