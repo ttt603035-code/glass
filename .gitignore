@@ -1,0 +1,11 @@
+node_modules/
+www/
+ios/
+build/
+*.ipa
+.DS_Store
+
+ci-out/
+build-sim/
+ipa/
+ios-project.zip

@@ -1,0 +1,336 @@
+/* ==========================================================================
+   NAV SHELL  —  bottom Liquid-Glass tab bar + full-screen safe-area handling
+   CSS-simulated Liquid Glass (NOT native SwiftUI). Layout/outer shell only:
+   no business logic, no data, no localStorage keys are touched here.
+   Reuses the app's existing tokens (--bg, --ink, --bg-card, --glass-*).
+   ========================================================================== */
+
+/* ---------- Safe-area tokens (fallback 0 when not supported) ---------- */
+:root{
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  --nav-h: 62px;                                   /* floating pill height   */
+  --nav-gap: 10px;                                 /* gap above home bar     */
+  --nav-space: calc(var(--nav-h) + var(--nav-gap) + var(--safe-bottom) + 22px); /* room kept for content */
+  --topbar-h: calc(56px + var(--safe-top));        /* desktop/tablet row     */
+}
+@media (max-width: 768px){ :root{ --topbar-h: auto; } }
+
+/* ---------- Full-screen background (no white strips) ---------- */
+html{ background: var(--bg); overscroll-behavior: none; }
+body{ background: var(--bg); overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+html, body{ height: 100%; }
+
+/* Dynamic viewport height with 100vh fallback (original rule stays as fallback) */
+@supports (height: 100dvh){
+  .app{ height: 100dvh; }
+}
+/* Landscape notch / rounded corners */
+.app{ padding-left: var(--safe-left); padding-right: var(--safe-right); }
+
+/* ---------- Top: header extends under the status bar / Dynamic Island ---------- */
+.topbar{ padding-top: var(--safe-top); }
+@media (max-width: 1024px){
+  .topbar{ padding-top: calc(12px + var(--safe-top)); }
+}
+
+/* ---------- Sidebar: content clears the status bar and the home indicator ---------- */
+.sidebar{
+  padding-top: calc(16px + var(--safe-top));
+  padding-bottom: calc(16px + var(--safe-bottom));
+}
+
+/* ---------- iPhone / small: slide-in drawer (re-uses the original open/close state) ---------- */
+@media (max-width: 768px){
+  html .app .sidebar{
+    padding-top: calc(16px + var(--safe-top)) !important;
+    padding-bottom: calc(24px + var(--safe-bottom)) !important;
+    padding-left: calc(12px + var(--safe-left)) !important;
+  }
+  /* Original used display:none <-> flex, which kills the slide animation.
+     Keep it rendered, hide with visibility + transform instead. */
+  html .app .sidebar,
+  html .app.sidebar-collapsed .sidebar{
+    display: flex !important;
+    visibility: hidden;
+    transform: translateX(-104%);
+    box-shadow: none;
+    transition: transform .34s cubic-bezier(.32,.72,0,1), visibility 0s linear .34s, box-shadow .3s;
+  }
+  html .app:not(.sidebar-collapsed) .sidebar{
+    visibility: visible;
+    transform: translateX(0);
+    box-shadow: var(--shadow-lg);
+    transition: transform .34s cubic-bezier(.32,.72,0,1), visibility 0s, box-shadow .3s;
+  }
+}
+
+/* ---------- Content keeps clear of the floating bar ---------- */
+html .content{ padding-bottom: var(--nav-space); }
+
+/* Floating UI that used to sit at the bottom edge now floats above the bar */
+html .toast,
+html .backup-reminder-banner{ bottom: calc(var(--nav-h) + var(--nav-gap) + var(--safe-bottom) + 16px); }
+
+/* ==========================================================================
+   Bottom navigation — floating Liquid Glass pill
+   ========================================================================== */
+.lg-nav{
+  position: fixed;
+  left: var(--safe-left);
+  right: var(--safe-right);
+  bottom: 0;
+  z-index: 1000;                       /* below drawer scrim (1050) and sheets (9000) */
+  display: flex;
+  justify-content: center;
+  padding: 0 16px calc(var(--safe-bottom) + var(--nav-gap));
+  pointer-events: none;
+  transition: transform .35s cubic-bezier(.32,.72,0,1), opacity .22s ease;
+}
+body.lg-typing .lg-nav{ transform: translateY(calc(100% + 24px)); opacity: 0; }
+
+.lg-pill{
+  pointer-events: auto;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: min(100%, 420px);
+  height: var(--nav-h);
+  padding: 5px;
+  border-radius: 999px;
+  background: var(--bg-card);                                           /* fallback */
+  background: color-mix(in srgb, var(--bg-card) 78%, transparent);
+  -webkit-backdrop-filter: blur(26px) saturate(1.9) brightness(1.04);
+  backdrop-filter: blur(26px) saturate(1.9) brightness(1.04);
+  box-shadow:
+    0 12px 34px rgba(0,0,0,.14),
+    0 1px 3px rgba(0,0,0,.08),
+    inset 0 1px 0 rgba(255,255,255,.70),
+    inset 0 -6px 14px rgba(255,255,255,.14),
+    inset 0 0 0 1px rgba(255,255,255,.34);
+}
+/* Selected-tab "lens": slides between tabs */
+.lg-lens{
+  position: absolute;
+  top: 5px; bottom: 5px; left: 5px;
+  width: calc((100% - 10px) / 4);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  box-shadow:
+    inset 0 0 0 .5px color-mix(in srgb, var(--accent) 16%, transparent),
+    inset 0 1px 0 rgba(255,255,255,.38);
+  transform: translateX(calc(var(--i, 0) * 100%));
+  transition: transform .38s cubic-bezier(.34,1.35,.5,1), opacity .2s ease;
+  pointer-events: none;
+}
+.lg-pill[data-i="-1"] .lg-lens{ opacity: 0; }
+
+.lg-tab{
+  position: relative; z-index: 1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px;
+  min-height: 44px;
+  padding: 4px 2px;
+  border: 0; border-radius: 999px; background: none;
+  color: var(--ink-secondary);                 /* label */
+  font-size: 10.5px; font-weight: 600; letter-spacing: .01em; line-height: 1;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: color .2s ease;
+}
+/* Rounded bold outline icons: one stroke weight for all four, round caps + joins */
+.lg-tab svg{
+  --lg-icon-stroke: 2;      /* Lucide default */
+  width: 26px; height: 26px;
+  color: var(--ink);                           /* default: dark outline (white in dark mode) */
+  fill: none; stroke: currentColor; stroke-width: var(--lg-icon-stroke);
+  stroke-linecap: round; stroke-linejoin: round;
+  transition: transform .25s cubic-bezier(.34,1.5,.5,1), color .2s ease;
+}
+.lg-tab[aria-current="page"]{ color: var(--accent); }
+.lg-tab[aria-current="page"] svg{ color: var(--accent); }     /* selected: theme accent */
+.lg-tab:active svg{ transform: scale(.88); }
+
+/* Tablet / desktop: sit centred over the content column, not under the sidebar */
+@media (min-width: 769px){
+  .app:not(.sidebar-collapsed) ~ .lg-nav{ left: calc(var(--sidebar-w) + var(--safe-left)); }
+}
+
+/* ==========================================================================
+   Secondary switcher (Practice / Planner / Study subjects) — glass chip row
+   ========================================================================== */
+.lg-subnav{
+  position: sticky; top: 8px; z-index: 40;
+  display: flex; gap: 2px;
+  width: fit-content; max-width: 100%;
+  margin: 0 0 14px;
+  padding: 4px;
+  border-radius: 999px;
+  overflow-x: auto; overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  background: var(--bg-card);
+  background: color-mix(in srgb, var(--bg-card) 70%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.8);
+  backdrop-filter: blur(22px) saturate(1.8);
+  box-shadow:
+    0 6px 20px rgba(0,0,0,.07),
+    inset 0 1px 0 rgba(255,255,255,.60),
+    inset 0 0 0 1px rgba(255,255,255,.28);
+}
+.lg-subnav::-webkit-scrollbar{ display: none; }
+.lg-chip{
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; gap: 7px;
+  min-height: 36px; padding: 0 14px;
+  border: 0; border-radius: 999px; background: none;
+  color: var(--ink-secondary);
+  font-size: 13px; font-weight: 600; white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition: background .2s ease, color .2s ease;
+}
+.lg-chip[aria-selected="true"]{
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--accent); font-weight: 700;
+}
+.lg-chip .lg-dot{ width: 8px; height: 8px; border-radius: 50%; flex: none; }
+
+@media (prefers-reduced-motion: reduce){
+  .lg-nav, .lg-lens, .lg-tab svg, html .app .sidebar{ transition: none !important; }
+}
+
+
+/* ==========================================================================
+   Accent colour palette  (drives the EXISTING --accent / --accent-hover tokens)
+   html[data-accent] is set by an inline boot script (no flash) and lgSetAccent().
+   No attribute = the app's original black/white accent, untouched.
+   Light variants keep >= 4.5:1 with white text; dark variants keep >= 4.5:1 with
+   the app's existing dark-mode label colour (#1C1C1E).
+   ========================================================================== */
+:root{
+  --ac-blue:#0A66D8;   --ac-blue-h:#0852B0;
+  --ac-purple:#7A3FD6; --ac-purple-h:#6230B3;
+  --ac-pink:#D6336C;   --ac-pink-h:#B02456;
+  --ac-green:#17803F;  --ac-green-h:#106A32;
+  --ac-brown:#8B5E3C;  --ac-brown-h:#704B2F;
+}
+html[data-theme="dark"]{
+  --ac-blue:#5AA9FF;   --ac-blue-h:#82BDFF;
+  --ac-purple:#B58CFF; --ac-purple-h:#CBAAFF;
+  --ac-pink:#FF7AA8;   --ac-pink-h:#FF9DC0;
+  --ac-green:#4ADE80;  --ac-green-h:#7AE8A1;
+  --ac-brown:#D2A679;  --ac-brown-h:#E0BC96;
+}
+@media (prefers-color-scheme: dark){
+  html:not([data-theme="light"]){
+    --ac-blue:#5AA9FF;   --ac-blue-h:#82BDFF;
+    --ac-purple:#B58CFF; --ac-purple-h:#CBAAFF;
+    --ac-pink:#FF7AA8;   --ac-pink-h:#FF9DC0;
+    --ac-green:#4ADE80;  --ac-green-h:#7AE8A1;
+    --ac-brown:#D2A679;  --ac-brown-h:#E0BC96;
+  }
+}
+html[data-accent="blue"]  { --accent: var(--ac-blue);   --accent-hover: var(--ac-blue-h); }
+html[data-accent="purple"]{ --accent: var(--ac-purple); --accent-hover: var(--ac-purple-h); }
+html[data-accent="pink"]  { --accent: var(--ac-pink);   --accent-hover: var(--ac-pink-h); }
+html[data-accent="green"] { --accent: var(--ac-green);  --accent-hover: var(--ac-green-h); }
+html[data-accent="brown"] { --accent: var(--ac-brown);  --accent-hover: var(--ac-brown-h); }
+
+/* ---------- Settings > Appearance: accent swatches ---------- */
+.lg-accent-row{ margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-light); }
+.lg-accent-title{ font-weight: 800; font-size: 15px; margin-bottom: 4px; letter-spacing: -0.01em; }
+.lg-accent-desc{ font-size: 12px; color: var(--ink-tertiary); line-height: 1.5; }
+.lg-swatches{ display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; padding: 4px 4px 2px; }
+.lg-sw{
+  --sw: var(--ink);
+  width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--sw);
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.14);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.lg-sw[data-k="blue"]  { --sw: var(--ac-blue); }
+.lg-sw[data-k="purple"]{ --sw: var(--ac-purple); }
+.lg-sw[data-k="pink"]  { --sw: var(--ac-pink); }
+.lg-sw[data-k="green"] { --sw: var(--ac-green); }
+.lg-sw[data-k="brown"] { --sw: var(--ac-brown); }
+.lg-sw:active{ transform: scale(.92); }
+.lg-sw[aria-checked="true"]{               /* ring marker: clear, not loud */
+  box-shadow: 0 0 0 2.5px var(--bg-card), 0 0 0 4.5px var(--sw);
+}
+
+/* ==========================================================================
+   Phone top bar:  [menu] [title] [search ........] [⋯]   — one row
+   "Phone" = width <= 768px, or a landscape phone (short height).
+   iPad / desktop never match, so their top bar is untouched.
+   ========================================================================== */
+.lg-more{ display: none; }
+@media (max-width: 768px), (max-height: 500px) and (orientation: landscape){
+  html .topbar{
+    display: flex; flex-wrap: nowrap; align-items: center; gap: 8px;
+    padding: calc(8px + var(--safe-top)) 12px 8px;
+    overflow: visible;                /* original is overflow:auto, which would clip the dropdown */
+  }
+  html .topbar #topbarSidebarToggle{ flex: 0 0 auto; margin: 0 !important; }
+  html .topbar .topbar-title{
+    flex: 0 1 auto; min-width: 0; max-width: 42%;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  html .topbar .topbar-search{ flex: 1 1 0; min-width: 0; width: auto; max-width: none; }
+  html .topbar .topbar-search input{
+    width: 100%; min-width: 0; padding: 7px 10px 7px 30px; text-overflow: ellipsis;
+  }
+  html .topbar .topbar-search .search-icon{ left: 10px; }
+
+  /* ⋯ button */
+  html .topbar .lg-more{
+    display: inline-flex; align-items: center; justify-content: center;
+    flex: 0 0 auto; width: 36px; height: 36px; min-width: 0; padding: 0; border-radius: 50%;
+  }
+  .lg-more svg{ width: 20px; height: 20px; fill: currentColor; stroke: none; }
+  html .topbar .lg-more[aria-expanded="true"]{ background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
+
+  /* The ORIGINAL four buttons become the popover (same elements, same handlers) */
+  html .topbar .topbar-actions{
+    display: none;
+    position: absolute; top: calc(100% + 6px); right: 12px; z-index: 1200;
+    width: min(250px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+    flex-direction: column; align-items: stretch; gap: 2px;
+    margin: 0; padding: 6px; border-radius: 18px;
+    background: var(--bg-card);
+    background: color-mix(in srgb, var(--bg-card) 95%, transparent);
+    -webkit-backdrop-filter: blur(24px) saturate(1.8);
+    backdrop-filter: blur(24px) saturate(1.8);
+    border: 1px solid var(--line);
+    box-shadow: 0 14px 38px rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.08);
+  }
+  html .topbar.lg-more-open .topbar-actions{ display: flex; animation: lgPop .16s ease-out; }
+  html .topbar .topbar-actions .apple-btn{
+    flex: 0 0 auto; width: 100%; min-width: 0; min-height: 44px;
+    justify-content: flex-start; text-align: left; padding: 0 12px;
+    border: 0; border-radius: 12px; background: transparent;
+    font-size: 14px; font-weight: 600;
+  }
+  html .topbar .topbar-actions .apple-btn:active{ background: color-mix(in srgb, var(--ink) 8%, transparent); }
+}
+/* landscape phones aren't <=768px wide, so the bar needs its own positioning context */
+@media (max-height: 500px) and (orientation: landscape) and (min-width: 769px){
+  html .topbar{ position: relative; z-index: 1080; }
+}
+@keyframes lgPop{ from{ opacity: 0; transform: translateY(-6px) scale(.98); } to{ opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce){ html .topbar.lg-more-open .topbar-actions{ animation: none; } }
+
+/* Scrolling inside the page never chains to the (non-scrolling) document */
+html .content{ overscroll-behavior-y: contain; }
+
+/* ==========================================================================
+   Native tab bar mode (iOS app, iOS 26+): the system TabView draws the bar.
+   Swift sets html.lg-native-tabs and feeds real safe-area insets into --safe-*,
+   so --nav-space (content bottom padding) = tab bar + home indicator + 22px.
+   Not present in Safari / home-screen web app, which keep the HTML bar.
+   ========================================================================== */
+html.lg-native-tabs{ --nav-h: 0px; --nav-gap: 0px; }
+html.lg-native-tabs .lg-nav{ display: none !important; }

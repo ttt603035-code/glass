@@ -1,0 +1,17 @@
+{
+  "appId": "com.studydashboard.app",
+  "appName": "Study Dashboard",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "allowsLinkPreview": false
+  },
+  "server": {
+    "iosScheme": "capacitor"
+  },
+  "plugins": {
+    "Keyboard": {
+      "resize": "native"
+    }
+  }
+}

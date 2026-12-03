@@ -1,1 +1,51 @@
-# glass
+# Study Hub — v4：系统原生 Liquid Glass 标签栏（SwiftUI TabView）
+
+## 现在的架构
+```
+LGRootViewController（Main.storyboard 初始页面，替换原来的 CAPBridgeViewController）
+ ├─ iOS 26+ ：SwiftUI TabView ← 系统标签栏（Liquid Glass 由 iOS 绘制，不是 HTML/CSS）
+ │             Home / Study / Practice / Planner，每个 Tab 的内容 = 同一个 WKWebView
+ └─ iOS < 26：直接显示 WKWebView，沿用 HTML 底部栏（单独的降级方案）
+```
+- 全 App 只有 1 个 CAPBridgeViewController / 1 个 WKWebView。切换 Tab 时只是把它的 view 移到新的 Tab 容器里，
+  网页对象、JS 状态、页面都不会重建、不会刷新。
+- 网页 → 原生：`webkit.messageHandlers.lgNative.postMessage({type:'group', group:'practice'})`
+  网页里任何导航（侧边栏、子页面按钮、搜索、日历）一变，原生选中的 Tab 就跟着变。
+- 原生 → 网页：点系统 Tab → `window.__lgShell.goNative('practice')`，复用原来 HTML 栏用的同一个跳转函数；
+  Practice / Planner 会回到你上次停留的子页面。
+- 原生把真实安全区（状态栏/灵动岛 + 系统标签栏 + Home 条）通过 `window.__lgSetInsets` 交给页面，
+  页面用同一套 `--safe-*` 变量留白，所以内容不会被标签栏盖住。
+- Safari / 主屏幕网页版：没有原生标志位，行为与之前完全一致（HTML 底部栏照常）。
+
+## 我研究 Kumone 得到的结论（以及没做到的）
+- 读到：README 和各版本发布说明。iOS 26+ 用系统原生 Liquid Glass 标签栏（SwiftUI TabView）；
+  iOS 16–25 完全不用 TabView，而是自绘玻璃栏（因为 TabView 后面会叠出第二个系统标签栏）；
+  迷你播放器用 `tabViewBottomAccessory`，随列表下滑与标签栏一起收纳；要求 Xcode 26+；IPA 为未签名。
+- 没读到：它的 Swift 源码（GitHub 源码页被我的工具拦截），所以结构是按上面的信息和 Apple 文档自己设计的，没有参考或复制它的代码。
+  它是 LGPL-3.0，本项目没有引入其代码。
+- `tabViewBottomAccessory`：为音乐迷你播放器设计，本项目没有常驻底部控件，未使用。
+- 滚动收纳（`tabBarMinimizeBehavior`）：系统只能感知原生 UIScrollView，而你的页面是在 HTML 元素里滚动，
+  所以设为 `.never`，目前不会收纳。要做到需要把页面改成整页滚动，这是大改，没有擅自做。
+
+## 具体冲突与解决方案
+1. **一个 WKWebView 不能同时放进 4 个 Tab** → 只保留 1 个，哪个 Tab 即将显示就把它挂到哪个容器（viewWillAppear）。
+2. **Capacitor 的 view 就是 WKWebView 本身，且按文档应通过 storyboard 子类化** → 用文档里的方式把初始页面换成 LGRootViewController。
+3. **系统标签栏会盖住网页底部** → 原生测量真实位置，把留白通过 `--safe-bottom` 交给页面（iPad 的系统标签栏在顶部，同理）。
+4. **双向同步容易死循环** → 记录"这次是网页要求的"，原生不回传；网页同理。
+5. **iOS 26 以下没有系统 Liquid Glass** → 自动走 HTML 栏（降级，单独实现）。
+6. **iPad**：iPadOS 26 的系统标签栏在顶部（系统行为），已关闭系统侧边栏切换，仍使用你原来的 HTML 侧边栏。
+
+## 需要上传到 GitHub 的文件（update-files-native.zip 里已按路径放好）
+新增 3 个：native/ios/LGNativeShell.swift、scripts/ci/ci.sh、scripts/ci/ci_tools.py
+覆盖 3 个：src/shell/nav-shell.js、src/shell/nav-shell.css、.github/workflows/build-ipa.yml
+（.github 是隐藏文件夹：先把 build-ipa.yml 传到仓库根目录，再点铅笔改文件名为 `.github/workflows/build-ipa.yml`。
+ 其余文件同理，可先传根目录再改名带路径。）
+
+## 运行后你会得到什么（不是我现在就有的）
+Actions 跑完后：
+- `StudyDashboard-ipa`：StudyDashboard-native-tabs-unsigned.ipa（原生版）；原生版编译失败时自动改出 StudyDashboard-web-nav-unsigned.ipa（旧版 HTML 栏）。
+- `build-logs`：完整 xcodebuild 日志（build-native-device.log 等）。
+- `native-verification`：在 **iOS 26 模拟器**里安装并启动后，App 自己检查并写出的报告 native-report.json、两张截图、PASS/FAIL 表。
+  检查内容：真实 UITabBar 存在且 4 个 Tab 顺序正确、原生→网页、网页→原生四步同步、HTML 栏已隐藏、页面从未重新加载、内容没有被标签栏遮住。
+- 运行页和 Release 说明里有 BUILD-SUMMARY（写明实际构建的是哪个版本、验证通过与否）。
+这是模拟器验证，不等于你的真机；真机上的玻璃质感请你自己确认。
