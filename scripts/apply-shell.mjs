@@ -1,0 +1,57 @@
+// Applies the navigation shell + full-screen meta changes to the app HTML.
+// Everything is an asserted, minimal edit — the original markup/JS/CSS is otherwise untouched.
+import fs from 'node:fs';
+import path from 'node:path';
+
+export function applyShell(html, root = process.cwd()) {
+  const css = fs.readFileSync(path.join(root, 'src', 'shell', 'nav-shell.css'), 'utf8');
+  const js = fs.readFileSync(path.join(root, 'src', 'shell', 'nav-shell.js'), 'utf8');
+  const log = (m) => console.log('  ✓ ' + m);
+
+  // 1) viewport: extend the EXISTING tag (no duplicate) with viewport-fit=cover
+  const vp = /<meta name="viewport" content="([^"]*)">/;
+  const m = html.match(vp);
+  if (!m) throw new Error('apply-shell: viewport meta not found');
+  if (!/viewport-fit\s*=/.test(m[1])) {
+    html = html.replace(vp, `<meta name="viewport" content="${m[1]}, viewport-fit=cover">`);
+    log('viewport-fit=cover added to existing viewport meta');
+  }
+
+  // 2) standalone / home-screen web-app metas (only if absent)
+  const metas = [
+    ['apple-mobile-web-app-capable', 'yes'],
+    ['mobile-web-app-capable', 'yes'],
+    ['apple-mobile-web-app-status-bar-style', 'black-translucent'],
+    ['apple-mobile-web-app-title', 'Study Hub'],
+  ].filter(([n]) => !new RegExp(`<meta[^>]+name="${n}"`).test(html));
+  if (metas.length) {
+    const tags = metas.map(([n, c]) => `<meta name="${n}" content="${c}">`).join('\n');
+    html = html.replace(/(<meta name="viewport"[^>]*>)/, `$1\n${tags}`);
+    log('web-app metas added: ' + metas.map(([n]) => n).join(', '));
+  }
+
+  // 3) Accent colour: tiny inline boot script as the very first thing in <head>, so the saved
+  //    colour is applied before first paint (no flash of the default colour).
+  const boot =
+    `<script id="lg-accent-boot">(function(){try{var k=localStorage.getItem('studyhub_accent_color');` +
+    `if(/^(blue|purple|pink|green|brown)$/.test(k))document.documentElement.setAttribute('data-accent',k);}catch(e){}})();</script>`;
+  if (html.split('<head>').length !== 2) throw new Error('apply-shell: expected exactly one <head>');
+  html = html.replace('<head>', () => `<head>\n${boot}`);
+  log('accent boot script added (reads studyhub_accent_color before first paint)');
+
+  // 3b) Settings > Appearance: add the accent swatch row right after the Light/Dark/System buttons.
+  //     (inside the existing template literal; falls back to '' if the shell JS is absent)
+  const appearance = /(setThemeMode\('dark'\)">[^<]*<\/button>\s*<\/div>\s*<\/div>)/;
+  if (!appearance.test(html)) throw new Error('apply-shell: Appearance settings anchor not found');
+  html = html.replace(appearance, (m) =>
+    m + "\n        ${typeof lgAccentPickerHTML === 'function' ? lgAccentPickerHTML() : ''}");
+  log('accent picker inserted into Settings > Appearance');
+
+  // 4) CSS (last thing in <head>) and 5) JS (last thing in <body>)
+  if (html.split('</head>').length !== 2) throw new Error('apply-shell: expected exactly one </head>');
+  if (html.split('</body>').length !== 2) throw new Error('apply-shell: expected exactly one </body>');
+  html = html.replace('</head>', () => `<style id="lg-shell-css">\n${css}\n</style>\n</head>`);
+  html = html.replace('</body>', () => `<script id="lg-shell-js">\n${js}\n</script>\n</body>`);
+  log('nav-shell css/js injected');
+  return html;
+}

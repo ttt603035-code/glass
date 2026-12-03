@@ -1,0 +1,326 @@
+/* NAV SHELL — four-tab bottom navigation + drawer gesture helpers.
+ * Outer layout only. It re-uses the app's own functions (switchModule,
+ * switchStudyResource, switchStudyResourceSubject, initSidebarState) and never
+ * touches app data or existing localStorage keys. Every step is wrapped so a
+ * failure here can never break the app itself. */
+(function () {
+  'use strict';
+  if (window.__lgShell) return;
+  window.__lgShell = true;
+
+  /* Icons: Lucide (https://lucide.dev) — ISC License, Copyright (c) Lucide Contributors.
+     house / book-open / clipboard-check / calendar, geometry unchanged (24x24 grid, stroke 2, round caps+joins). */
+  var ICONS = {
+    home:     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+    study:    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>',
+    practice: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>',
+    planner:  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>'
+  };
+
+  var ORDER = ['home', 'study', 'practice', 'planner'];
+  var GROUPS = {
+    home:     { label: 'Home',     modules: ['home'] },
+    study:    { label: 'Study',    modules: ['resources'] },
+    practice: { label: 'Practice', modules: ['quiz', 'reading', 'progress_check', 'review', 'translation_journal'], dflt: 'quiz' },
+    planner:  { label: 'Planner',  modules: ['study_calendar', 'weekly_planner', 'roadmap'], dflt: 'study_calendar' }
+  };
+  var LABEL = {
+    quiz: 'Quiz Hub', reading: 'Reading', progress_check: 'Progress Check', review: 'Review',
+    translation_journal: 'Translation Journal',
+    study_calendar: 'Calendar', weekly_planner: 'Weekly AI Planner', roadmap: 'Study Roadmap'
+  };
+  var last = { practice: GROUPS.practice.dflt, planner: GROUPS.planner.dflt };   // in-memory only
+
+  var nav, pill, tabs = {}, syncing = false;
+
+  /* ---- Native tab bar mode -------------------------------------------------
+     Inside the iOS app on iOS 26+, the bottom bar is the SYSTEM SwiftUI TabView and the
+     Swift side sets window.__lgNativeTabs before this script runs. In that mode the HTML
+     bar is not built; tab changes are exchanged with Swift through the "lgNative" message
+     handler. In Safari / home-screen web app / older iOS the flag is absent and nothing
+     below changes. */
+  var NATIVE = !!window.__lgNativeTabs;
+  var lastPosted = null;
+  function postNative(msg) {
+    try { window.webkit.messageHandlers.lgNative.postMessage(msg); } catch (e) { /* not in the app */ }
+  }
+  // Swift passes the real safe-area insets (incl. the system tab bar) -> same --safe-* tokens the CSS already uses
+  window.__lgSetInsets = function (t, r, b, l) {
+    var st = document.documentElement.style;
+    st.setProperty('--safe-top', (+t || 0) + 'px');
+    st.setProperty('--safe-right', (+r || 0) + 'px');
+    st.setProperty('--safe-bottom', (+b || 0) + 'px');
+    st.setProperty('--safe-left', (+l || 0) + 'px');
+  };
+
+  function safe(fn) { try { return fn(); } catch (e) { console.warn('[nav-shell]', e); } }
+  function curModule() { try { return appState.currentModule; } catch (e) { return null; } }
+  function groupOf(mod) {
+    for (var i = 0; i < ORDER.length; i++) if (GROUPS[ORDER[i]].modules.indexOf(mod) !== -1) return ORDER[i];
+    return null;
+  }
+  function isMobile() {
+    try { return typeof isMobileViewport === 'function' ? isMobileViewport() : window.innerWidth <= 768; }
+    catch (e) { return window.innerWidth <= 768; }
+  }
+  function mainEl() { return document.getElementById('mainContent'); }
+
+  /* ---------------- bottom bar ---------------- */
+  function buildNav() {
+    if (document.getElementById('lgNav')) return;
+    nav = document.createElement('nav');
+    nav.id = 'lgNav'; nav.className = 'lg-nav'; nav.setAttribute('aria-label', 'Main navigation');
+    pill = document.createElement('div');
+    pill.className = 'lg-pill'; pill.setAttribute('data-i', '-1');
+    var lens = document.createElement('div'); lens.className = 'lg-lens'; pill.appendChild(lens);
+    ORDER.forEach(function (key) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'lg-tab'; b.setAttribute('data-tab', key);
+      b.setAttribute('aria-label', GROUPS[key].label);
+      b.innerHTML = ICONS[key] + '<span>' + GROUPS[key].label + '</span>';
+      b.addEventListener('click', function () { safe(function () { go(key); }); });
+      pill.appendChild(b); tabs[key] = b;
+    });
+    nav.appendChild(pill);
+    document.body.appendChild(nav);
+  }
+
+  function clearSearchIfAny() {
+    try {
+      if (appState.searchQuery) {
+        appState.searchQuery = '';
+        var inp = document.getElementById('globalSearch'); if (inp) inp.value = '';
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function go(group) {
+    var cur = curModule();
+    var same = groupOf(cur) === group;
+    var searching = false;
+    try { searching = !!appState.searchQuery; } catch (e) { /* ignore */ }
+    if (same && !searching) {                       // tapping the active tab -> scroll to top
+      var m = mainEl(); if (m && m.scrollTo) m.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    clearSearchIfAny();
+    if (group === 'home') return switchModule('home');
+    if (group === 'study') return switchStudyResource();            // keeps last subject
+    return switchModule(last[group] || GROUPS[group].dflt);
+  }
+
+  /* ---------------- secondary chip row ---------------- */
+  function chipsFor(group, cur) {
+    var out = [];
+    if (group === 'study') {
+      var items = document.querySelectorAll('#sidebarResourceSubjects .capsule-item[data-resource-subject]');
+      Array.prototype.forEach.call(items, function (it) {
+        var key = it.getAttribute('data-resource-subject');
+        var dot = it.querySelector('.icon > span');
+        var labelEl = it.children.length ? it.children[it.children.length - 1] : null;   // label is the last direct child
+        out.push({
+          label: ((labelEl ? labelEl.textContent : it.textContent) || '').trim() || key,
+          color: dot && dot.style ? dot.style.background : '',
+          selected: it.classList.contains('active'),
+          run: function () { clearSearchIfAny(); switchStudyResourceSubject(key); }
+        });
+      });
+    } else if (GROUPS[group] && GROUPS[group].modules.length > 1) {
+      GROUPS[group].modules.forEach(function (mod) {
+        out.push({
+          label: LABEL[mod] || mod, selected: mod === cur,
+          run: function () { clearSearchIfAny(); switchModule(mod); }
+        });
+      });
+    }
+    return out;
+  }
+
+  function syncSubnav(group, cur) {
+    var main = mainEl(); if (!main) return;
+    var chips = group ? chipsFor(group, cur) : [];
+    var bar = document.getElementById('lgSubnav');
+    var searching = false;
+    try { searching = !!appState.searchQuery; } catch (e) { /* ignore */ }
+    if (!chips.length || searching) { if (bar) bar.remove(); return; }
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'lgSubnav'; bar.className = 'lg-subnav'; bar.setAttribute('role', 'tablist');
+    }
+    bar.textContent = '';
+    var selectedEl = null;
+    chips.forEach(function (c) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'lg-chip'; b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', c.selected ? 'true' : 'false');
+      if (c.color) { var d = document.createElement('span'); d.className = 'lg-dot'; d.style.background = c.color; b.appendChild(d); }
+      var t = document.createElement('span'); t.textContent = c.label; b.appendChild(t);
+      b.addEventListener('click', function () { safe(c.run); });
+      bar.appendChild(b);
+      if (c.selected) selectedEl = b;
+    });
+    if (main.firstElementChild !== bar) main.insertBefore(bar, main.firstChild);
+    if (selectedEl) bar.scrollLeft = Math.max(0, selectedEl.offsetLeft - (bar.clientWidth - selectedEl.offsetWidth) / 2);
+  }
+
+  /* ---------------- state sync ---------------- */
+  function sync() {
+    if (syncing) return;
+    syncing = true;
+    try {
+      var cur = curModule();
+      var g = groupOf(cur);
+      if (g && last[g] !== undefined && GROUPS[g].modules.length > 1) last[g] = cur;
+      if (NATIVE && g && g !== lastPosted) { lastPosted = g; postNative({ type: 'group', group: g }); }
+      if (pill) {
+        pill.setAttribute('data-i', String(ORDER.indexOf(g)));
+        pill.style.setProperty('--i', String(Math.max(0, ORDER.indexOf(g))));
+        ORDER.forEach(function (k) { tabs[k].setAttribute('aria-current', k === g ? 'page' : 'false'); });
+      }
+      syncSubnav(g, cur);
+    } finally { syncing = false; }
+  }
+
+  function wrap(name) {
+    var orig = window[name];
+    if (typeof orig !== 'function' || orig.__lgWrapped) return;
+    var w = function () {
+      var r;
+      try { r = orig.apply(this, arguments); } finally { safe(sync); }
+      return r;
+    };
+    w.__lgWrapped = true;
+    window[name] = w;
+  }
+
+  /* ---------------- drawer: swipe-left to close ---------------- */
+  function drawerOpen() {
+    var a = document.querySelector('.app');
+    return !!a && isMobile() && !a.classList.contains('sidebar-collapsed');
+  }
+  function closeDrawer() {
+    try { sidebarCollapsed = true; initSidebarState(); }
+    catch (e) { if (typeof toggleSidebar === 'function') toggleSidebar(); }
+  }
+  var sx = 0, sy = 0, st = 0, tracking = false;
+  document.addEventListener('touchstart', function (e) {
+    if (!drawerOpen() || !e.touches || !e.touches.length) { tracking = false; return; }
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); tracking = true;
+  }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (!tracking) return; tracking = false;
+    var t = e.changedTouches && e.changedTouches[0]; if (!t) return;
+    var dx = t.clientX - sx, dy = t.clientY - sy;
+    if (dx < -56 && Math.abs(dx) > Math.abs(dy) * 1.6 && Date.now() - st < 700) safe(closeDrawer);
+  }, { passive: true });
+
+  /* ---------------- hide the bar while typing ---------------- */
+  var TEXTY = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]):not([type=range]):not([type=color]),textarea,select,[contenteditable=""],[contenteditable="true"]';
+  document.addEventListener('focusin', function (e) {
+    if (e.target && e.target.matches && e.target.matches(TEXTY)) document.body.classList.add('lg-typing');
+  });
+  document.addEventListener('focusout', function () {
+    setTimeout(function () {
+      var a = document.activeElement;
+      if (!a || !a.matches || !a.matches(TEXTY)) document.body.classList.remove('lg-typing');
+    }, 90);
+  });
+
+
+  /* ---------------- phone: "⋯" menu (re-uses the original 4 buttons; CSS shows them as a popover) ---------------- */
+  var moreBtn = null, topbarEl = null;
+  function moreOpen() { return !!topbarEl && topbarEl.classList.contains('lg-more-open'); }
+  function setMore(open) {
+    if (!topbarEl || !moreBtn) return;
+    topbarEl.classList.toggle('lg-more-open', !!open);
+    moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function buildMore() {
+    topbarEl = document.querySelector('.topbar');
+    if (!topbarEl || document.getElementById('lgMoreBtn')) return;
+    moreBtn = document.createElement('button');
+    moreBtn.id = 'lgMoreBtn'; moreBtn.type = 'button'; moreBtn.className = 'apple-btn lg-more';
+    moreBtn.setAttribute('aria-label', 'More'); moreBtn.setAttribute('aria-haspopup', 'true');
+    moreBtn.setAttribute('aria-expanded', 'false');
+    moreBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></svg>';
+    topbarEl.appendChild(moreBtn);                      // after .topbar-actions
+    moreBtn.addEventListener('click', function (e) { e.stopPropagation(); setMore(!moreOpen()); });
+    var actions = topbarEl.querySelector('.topbar-actions');
+    if (actions) actions.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('button')) setTimeout(function () { setMore(false); }, 0);   // original onclick runs first
+    });
+    document.addEventListener('click', function (e) {
+      if (moreOpen() && !(e.target.closest && e.target.closest('.topbar-actions'))) setMore(false);
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setMore(false); });
+    window.addEventListener('resize', function () { setMore(false); });
+    window.addEventListener('orientationchange', function () { setMore(false); });
+  }
+
+  /* ---------------- accent colour (drives the existing --accent tokens via html[data-accent]) ---------------- */
+  var ACCENT_KEY = 'studyhub_accent_color';           // new, independent key; studyhub_theme_mode untouched
+  var ACCENTS = [
+    { k: 'default', en: 'Default (Black)', zh: '默认（黑色）' },
+    { k: 'blue',    en: 'Blue',   zh: '蓝色' },
+    { k: 'purple',  en: 'Purple', zh: '紫色' },
+    { k: 'pink',    en: 'Pink',   zh: '粉色' },
+    { k: 'green',   en: 'Green',  zh: '绿色' },
+    { k: 'brown',   en: 'Warm Brown', zh: '暖棕色' }
+  ];
+  function isZh() { try { return appLanguage === 'zh'; } catch (e) { return false; } }
+  function getAccent() {
+    var v = null;
+    try { v = localStorage.getItem(ACCENT_KEY); } catch (e) { /* ignore */ }
+    return ACCENTS.some(function (a) { return a.k === v; }) ? v : 'default';
+  }
+  function applyAccent(k) {
+    var h = document.documentElement;
+    if (k && k !== 'default') h.setAttribute('data-accent', k); else h.removeAttribute('data-accent');
+  }
+  function markSwatches(k) {
+    var nodes = document.querySelectorAll('.lg-sw');
+    Array.prototype.forEach.call(nodes, function (b) { b.setAttribute('aria-checked', b.getAttribute('data-k') === k ? 'true' : 'false'); });
+  }
+  window.lgSetAccent = function (k) {
+    if (!ACCENTS.some(function (a) { return a.k === k; })) return;
+    try { localStorage.setItem(ACCENT_KEY, k); } catch (e) { /* ignore */ }
+    applyAccent(k); markSwatches(k);
+  };
+  window.lgAccentPickerHTML = function () {
+    var cur = getAccent(), zh = isZh();
+    var sw = ACCENTS.map(function (a) {
+      var name = zh ? a.zh : a.en;
+      return '<button type="button" class="lg-sw" role="radio" data-k="' + a.k + '" aria-label="' + name + '" title="' + name +
+             '" aria-checked="' + (a.k === cur ? 'true' : 'false') + '" onclick="lgSetAccent(\'' + a.k + '\')"></button>';
+    }).join('');
+    return '<div class="lg-accent-row"><div class="lg-accent-title">' + (zh ? '强调色' : 'Accent Color') + '</div>' +
+           '<div class="lg-accent-desc">' + (zh ? '用于导航栏选中状态、主要按钮和进度条等强调元素。' : 'Used for the tab bar, primary buttons, progress and other highlights.') + '</div>' +
+           '<div class="lg-swatches" role="radiogroup" aria-label="' + (zh ? '强调色' : 'Accent Color') + '">' + sw + '</div></div>';
+  };
+
+  // Called by Swift when the user taps a system tab. Re-uses the exact same navigation as the HTML bar.
+  function goNative(group) {
+    if (ORDER.indexOf(group) < 0) return;
+    lastPosted = group;                       // the resulting sync() must not echo back to Swift
+    safe(function () { go(group); });
+  }
+
+  /* ---------------- init ---------------- */
+  function init() {
+    if (NATIVE) document.documentElement.classList.add('lg-native-tabs'); else safe(buildNav);
+    safe(buildMore);
+    safe(function () { applyAccent(getAccent()); });
+    safe(function () { wrap('render'); wrap('updateNavigationActive'); });
+    var main = mainEl();
+    if (main && window.MutationObserver) {
+      // Some modules (e.g. Review) replace #mainContent.innerHTML directly: re-attach the chip row.
+      new MutationObserver(function () { if (!syncing && !document.getElementById('lgSubnav')) safe(sync); })
+        .observe(main, { childList: true });
+    }
+    window.__lgShell = { sync: sync, go: go, goNative: goNative };
+    if (NATIVE) postNative({ type: 'ready' });      // Swift answers with the real safe-area insets
+    safe(sync);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
