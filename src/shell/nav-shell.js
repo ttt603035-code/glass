@@ -40,6 +40,10 @@
      handler. In Safari / home-screen web app / older iOS the flag is absent and nothing
      below changes. */
   var NATIVE = !!window.__lgNativeTabs;
+  /* The capsule row under each tab is drawn by iOS with the system Liquid Glass material, but only
+     when Swift says it could create that view (window.__lgGlassRow, set at document start on iOS 26+).
+     If the flag is missing the HTML row below is shown as usual. */
+  var GLASS_ROW = NATIVE && !!window.__lgGlassRow;
   var lastPosted = null;
   function postNative(msg) {
     try { window.webkit.messageHandlers.lgNative.postMessage(msg); } catch (e) { /* not in the app */ }
@@ -109,7 +113,11 @@
     return switchModule(last[group] || GROUPS[group].dflt);
   }
 
-  /* ---------------- secondary chip row ---------------- */
+  /* ---------------- secondary chip row ----------------
+     The row scrolls away with the content (not sticky).
+     In the app on iOS 26+ the row itself is drawn by iOS with the system Liquid Glass material
+     (see "native Liquid Glass chip row" below); the HTML row then only reserves the space. */
+  var curChips = [];
   function chipsFor(group, cur) {
     var out = [];
     if (group === 'study') {
@@ -119,6 +127,7 @@
         var dot = it.querySelector('.icon > span');
         var labelEl = it.children.length ? it.children[it.children.length - 1] : null;   // label is the last direct child
         out.push({
+          id: key,
           label: ((labelEl ? labelEl.textContent : it.textContent) || '').trim() || key,
           color: dot && dot.style ? dot.style.background : '',
           selected: it.classList.contains('active'),
@@ -128,7 +137,7 @@
     } else if (GROUPS[group] && GROUPS[group].modules.length > 1) {
       GROUPS[group].modules.forEach(function (mod) {
         out.push({
-          label: LABEL[mod] || mod, selected: mod === cur,
+          id: mod, label: LABEL[mod] || mod, color: '', selected: mod === cur,
           run: function () { clearSearchIfAny(); switchModule(mod); }
         });
       });
@@ -142,10 +151,11 @@
     var bar = document.getElementById('lgSubnav');
     var searching = false;
     try { searching = !!appState.searchQuery; } catch (e) { /* ignore */ }
-    if (!chips.length || searching) { if (bar) bar.remove(); return; }
+    if (!chips.length || searching) { if (bar) bar.remove(); curChips = []; reportSubBar(); return; }
     if (!bar) {
       bar = document.createElement('div');
       bar.id = 'lgSubnav'; bar.className = 'lg-subnav'; bar.setAttribute('role', 'tablist');
+      if (GLASS_ROW) bar.classList.add('lg-subnav-native');    // placeholder only: iOS draws the real glass row on top
     }
     bar.textContent = '';
     var selectedEl = null;
@@ -159,8 +169,95 @@
       bar.appendChild(b);
       if (c.selected) selectedEl = b;
     });
-    if (main.firstElementChild !== bar) main.insertBefore(bar, main.firstChild);
-    if (selectedEl) bar.scrollLeft = Math.max(0, selectedEl.offsetLeft - (bar.clientWidth - selectedEl.offsetWidth) / 2);
+    if (main.firstElementChild !== bar) main.insertBefore(bar, main.firstElementChild);
+    if (selectedEl && !GLASS_ROW) bar.scrollLeft = Math.max(0, selectedEl.offsetLeft - (bar.clientWidth - selectedEl.offsetWidth) / 2);
+    curChips = chips;
+    reportSubBar();
+  }
+
+  /* ---------------- native Liquid Glass chip row (app, iOS 26+) ----------------
+     Swift draws the row with the system glass material on top of the web view, exactly where the
+     HTML placeholder is. The page tells Swift what to show and where; Swift tells the page which
+     chip was tapped. While the list scrolls the row follows the placeholder and disappears under
+     the top bar, so it never stays pinned. No-op outside the app. */
+  var lastSub = { visible: false };
+  var SUB_MARGIN = 24;                               // room above the row for the glass shadow
+  function hex2(v) { return ('0' + Math.round(parseFloat(v)).toString(16)).slice(-2); }
+  function cssColorToHex(css) {
+    if (!css) return '';
+    try {
+      var p = document.createElement('span');
+      p.style.cssText = 'position:absolute;left:-9999px;top:-9999px;visibility:hidden;background:' + css;
+      (document.body || document.documentElement).appendChild(p);
+      var c = getComputedStyle(p).backgroundColor || '';
+      p.remove();
+      var m = c.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
+      return m ? ('#' + hex2(m[1]) + hex2(m[2]) + hex2(m[3])).toUpperCase() : '';
+    } catch (e) { return ''; }
+  }
+  function isDarkNow() {
+    var t = document.documentElement.getAttribute('data-theme');
+    if (t === 'dark') return true;
+    if (t === 'light') return false;
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches); } catch (e) { return false; }
+  }
+  function subBarGeom() {
+    var bar = document.getElementById('lgSubnav'), main = mainEl();
+    if (!bar || !main) return null;
+    var b = bar.getBoundingClientRect(), m = main.getBoundingClientRect();
+    var cs = getComputedStyle(main);
+    var padL = parseFloat(cs.paddingLeft) || 0, padR = parseFloat(cs.paddingRight) || 0;
+    var natural = 10, kids = bar.children;           // padding 5px each side + chip widths + 2px gaps
+    for (var i = 0; i < kids.length; i++) natural += kids[i].offsetWidth + (i ? 2 : 0);
+    var top = Math.max(b.top - SUB_MARGIN, m.top), bottom = Math.min(b.bottom, m.bottom);
+    return {
+      x: m.left + padL, y: top, w: Math.max(0, main.clientWidth - padL - padR), h: b.height,
+      cw: Math.ceil(natural), clipH: Math.max(0, bottom - top), offY: Math.max(0, b.top - top),
+      mx: Math.max(0, Math.min(SUB_MARGIN, padL))   // horizontal room for the glass shadow (never past the content column)
+    };
+  }
+  function reportSubBar() {
+    if (!GLASS_ROW) return;
+    var bar = document.getElementById('lgSubnav');
+    var g = bar && curChips.length ? subBarGeom() : null;
+    if (!g) {
+      if (lastSub.visible !== false) { lastSub = { visible: false }; postNative({ type: 'subbar', visible: false }); }
+      return;
+    }
+    var tint = resolvedAccent(), dark = isDarkNow();
+    var fill = cssColorToHex('var(--accent)'), ink = cssColorToHex('var(--accent-ink)');
+    var chips = curChips.map(function (c) { return { id: c.id, label: c.label, color: cssColorToHex(c.color), sel: !!c.selected }; });
+    var key = JSON.stringify([chips, tint, fill, ink, dark, Math.round(g.x), Math.round(g.w), Math.round(g.h), g.cw, g.mx]);
+    if (key !== lastSub.key) {
+      lastSub = { key: key, visible: true };
+      postNative({
+        type: 'subbar', visible: true, x: g.x, y: g.y, w: g.w, h: g.h, cw: g.cw, clipH: g.clipH, offY: g.offY, mx: g.mx,
+        tint: tint, fill: fill, ink: ink, dark: dark, chips: chips
+      });
+    } else {
+      reportSubBarMove(g);
+    }
+  }
+  function reportSubBarMove(g) {
+    if (!g) return;
+    var k = Math.round(g.y) + '|' + Math.round(g.clipH) + '|' + Math.round(g.offY);
+    if (k === lastSub.move) return;
+    lastSub.move = k;
+    postNative({ type: 'subbarMove', y: g.y, clipH: g.clipH, offY: g.offY });
+  }
+  var subRaf = 0;
+  function onAnyScroll() {
+    if (!GLASS_ROW || subRaf) return;
+    subRaf = requestAnimationFrame(function () { subRaf = 0; safe(function () { reportSubBarMove(subBarGeom()); }); });
+  }
+  /* Layout changes (sidebar toggled, module re-rendered, rotation): re-send the geometry after the page settles. */
+  function scheduleSubBarReport() {
+    if (!GLASS_ROW) return;
+    setTimeout(function () { safe(reportSubBar); }, 60);
+    setTimeout(function () { safe(reportSubBar); }, 360);
+  }
+  function subbarTap(id) {
+    for (var i = 0; i < curChips.length; i++) if (curChips[i].id === id) { safe(curChips[i].run); return; }
   }
 
   /* ---------------- state sync ---------------- */
@@ -208,11 +305,12 @@
   /* ---------------- drawer: swipe-left to close ---------------- */
   function drawerOpen() {
     var a = document.querySelector('.app');
-    return !!a && isMobile() && !a.classList.contains('sidebar-collapsed');
+    return !!a && isMobile() && getLayoutMode() !== 'fullscreen' && !a.classList.contains('sidebar-collapsed');
   }
   function closeDrawer() {
     try { sidebarCollapsed = true; initSidebarState(); }
     catch (e) { if (typeof toggleSidebar === 'function') toggleSidebar(); }
+    scheduleSubBarReport();                           // the content column may have changed width
   }
   var sx = 0, sy = 0, st = 0, tracking = false;
   document.addEventListener('touchstart', function (e) {
@@ -328,6 +426,12 @@
     if (!NATIVE) return;                       // only the app has a native tab bar to tint
     var c = resolvedAccent();
     if (c) postNative({ type: 'theme', color: c });
+    safe(reportSubBar);                        // the glass chip row uses the same colours
+  }
+  function reportLayoutNow() {
+    if (!NATIVE) return;
+    postNative({ type: 'layout', mode: getLayoutMode() });
+    safe(reportSubBar);
   }
   function markSwatches(k) {
     var nodes = document.querySelectorAll('.lg-sw');
@@ -350,6 +454,51 @@
            '<div class="lg-swatches" role="radiogroup" aria-label="' + (zh ? '强调色' : 'Accent Color') + '">' + sw + '</div></div>';
   };
 
+  /* ---------------- layout mode (Settings > Appearance > Layout) ----------------
+     both       : sidebar + the system tab bar (default, the previous behaviour)
+     fullscreen : no sidebar — the content fills the screen
+     sidebar    : sidebar only — the native shell hides the system tab bar */
+  var LAYOUT_KEY = 'studyhub_layout_mode';
+  var LAYOUTS = [
+    { k: 'both',       en: 'Both',        zh: '共同显示' },
+    { k: 'fullscreen', en: 'Full Screen', zh: '全屏' },
+    { k: 'sidebar',    en: 'Sidebar',     zh: '侧边栏' }
+  ];
+  function getLayoutMode() {
+    var v = null;
+    try { v = localStorage.getItem(LAYOUT_KEY); } catch (e) { /* ignore */ }
+    return LAYOUTS.some(function (l) { return l.k === v; }) ? v : 'both';
+  }
+  function applyLayoutMode() {
+    var k = getLayoutMode();
+    document.documentElement.setAttribute('data-layout', k);
+    postNative({ type: 'layout', mode: k });       // no-op outside the app
+    scheduleSubBarReport();                        // the content width may have changed
+  }
+  function markLayoutButtons(k) {
+    var nodes = document.querySelectorAll('[data-lg-layout]');
+    Array.prototype.forEach.call(nodes, function (b) {
+      if (b.getAttribute('data-lg-layout') === k) b.classList.add('primary'); else b.classList.remove('primary');
+    });
+  }
+  window.lgSetLayoutMode = function (k) {
+    if (!LAYOUTS.some(function (l) { return l.k === k; })) return;
+    try { localStorage.setItem(LAYOUT_KEY, k); } catch (e) { /* ignore */ }
+    applyLayoutMode(); markLayoutButtons(k);
+  };
+  window.lgLayoutPickerHTML = function () {
+    var cur = getLayoutMode(), zh = isZh();
+    var btns = LAYOUTS.map(function (l) {
+      return '<button type="button" class="apple-btn small' + (l.k === cur ? ' primary' : '') + '" data-lg-layout="' + l.k +
+             '" onclick="lgSetLayoutMode(\'' + l.k + '\')">' + (zh ? l.zh : l.en) + '</button>';
+    }).join('');
+    return '<div class="lg-accent-row"><div class="lg-accent-title">' + (zh ? '界面布局' : 'Layout') + '</div>' +
+           '<div class="lg-accent-desc">' +
+           (zh ? '全屏：不显示侧边栏。侧边栏：只显示侧边栏（App 内会隐藏顶部的 Home / Study / Practice / Planner）。共同显示：两者都显示。'
+               : 'Full Screen: no sidebar. Sidebar: sidebar only (hides the top Home / Study / Practice / Planner bar in the app). Both: show both.') +
+           '</div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">' + btns + '</div></div>';
+  };
+
   // Called by Swift when the user taps a system tab. Re-uses the exact same navigation as the HTML bar.
   function goNative(group) {
     if (ORDER.indexOf(group) < 0) return;
@@ -362,6 +511,7 @@
     if (NATIVE) document.documentElement.classList.add('lg-native-tabs'); else safe(buildNav);
     safe(buildMore);
     safe(function () { applyAccent(getAccent()); });
+    safe(applyLayoutMode);
     safe(function () { wrap('render'); wrap('updateNavigationActive'); });
     var main = mainEl();
     if (main && window.MutationObserver) {
@@ -373,10 +523,26 @@
     safe(function () { wrapTheme('setThemeMode'); wrapTheme('applyThemeMode'); });
     if (window.matchMedia) {
       try {
-        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { setTimeout(safe(postTheme), 0); });
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { setTimeout(function () { safe(postTheme); }, 0); });
       } catch (e) { /* older WebKit */ }
     }
-    window.__lgShell = { sync: sync, go: go, goNative: goNative };
+    if (NATIVE) {
+      // Back in the foreground: re-assert the layout mode (the tab bar may have to be shown/hidden again).
+      window.addEventListener('pageshow', reportLayoutNow);
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) reportLayoutNow(); });
+    }
+    if (GLASS_ROW) {
+      // The native glass row must stay glued to its placeholder: follow scrolling and any layout change.
+      document.addEventListener('scroll', onAnyScroll, { capture: true, passive: true });
+      window.addEventListener('resize', scheduleSubBarReport);
+      window.addEventListener('orientationchange', scheduleSubBarReport);
+      if (window.ResizeObserver && main) {
+        try { new ResizeObserver(function () { safe(reportSubBar); }).observe(main); } catch (e) { /* ignore */ }
+      }
+      var toggleBtn = document.getElementById('topbarSidebarToggle');
+      if (toggleBtn) toggleBtn.addEventListener('click', scheduleSubBarReport);
+    }
+    window.__lgShell = { sync: sync, go: go, goNative: goNative, subbarTap: subbarTap };
     if (NATIVE) postNative({ type: 'ready' });      // Swift answers with the real safe-area insets
     safe(sync);
   }

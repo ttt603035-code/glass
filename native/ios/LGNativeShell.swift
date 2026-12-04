@@ -18,7 +18,10 @@
 //    web -> native : window.webkit.messageHandlers.lgNative.postMessage({type:'group', group:'practice'})
 //                    {type:'ready'} (page finished starting; native answers with the real safe-area insets)
 //                    {type:'theme', color:'#D8C8D8'} (the app's accent colour; tints the system tab bar)
-//    native -> web : window.__lgShell.goNative('practice'), window.__lgSetInsets(top,right,bottom,left)
+//                    {type:'layout', mode:'both'|'fullscreen'|'sidebar'} (Settings > Appearance > Layout)
+//                    {type:'subbar', ...} / {type:'subbarMove', ...} (the Liquid Glass chip row: chips + geometry)
+//    native -> web : window.__lgShell.goNative('practice'), window.__lgSetInsets(top,right,bottom,left),
+//                    window.__lgShell.subbarTap('english') (a chip in the glass row was tapped)
 //
 //  No Swift knowledge is needed to build this: scripts/install-native-tabs.sh wires it into the Xcode project.
 //
@@ -68,6 +71,14 @@ final class LGTabModel: ObservableObject {
         tintHex = h
     }
 
+    /// Layout mode chosen in the app (Settings > Appearance > Layout). "sidebar" hides the system tab bar.
+    @Published var showTabBar: Bool = true
+
+    func setLayout(_ mode: String) {
+        let show = (mode != "sidebar")
+        if showTabBar != show { showTabBar = show }
+    }
+
     /// The tab the WEB side just asked for. When SwiftUI reports that same change back we must not send it to the page again.
     private var pendingFromWeb: LGTab?
 
@@ -106,7 +117,10 @@ final class LGWebStore {
     /// Move the (single) bridge view controller into `host`. Idempotent.
     func attach(to host: UIViewController) {
         let b = bridge
-        if b.parent === host { return }
+        if b.parent === host {
+            LGSubBarController.shared.attach(to: host)      // keep the glass chip row on top of the web view
+            return
+        }
         if b.parent != nil {
             b.willMove(toParent: nil)
             b.view.removeFromSuperview()
@@ -117,6 +131,7 @@ final class LGWebStore {
         b.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         host.view.addSubview(b.view)
         b.didMove(toParent: host)
+        LGSubBarController.shared.attach(to: host)
         if nativeTabsActive { pushInsets(effectiveInsets(for: host)) }
     }
 
@@ -168,6 +183,13 @@ final class LGWebStore {
         let js = "window.__lgShell&&window.__lgShell.goNative&&window.__lgShell.goNative('\(tab.rawValue)')"
         webView?.evaluateJavaScript(js, completionHandler: nil)
     }
+
+    /// The user tapped a chip in the native Liquid Glass row: run the same handler the HTML chip would.
+    func subBarTap(_ id: String) {
+        let safe = id.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
+        let js = "window.__lgShell&&window.__lgShell.subbarTap&&window.__lgShell.subbarTap('\(safe)')"
+        webView?.evaluateJavaScript(js, completionHandler: nil)
+    }
 }
 
 // MARK: - Capacitor bridge view controller (documented extension point: CAPBridgeViewController subclass)
@@ -181,6 +203,10 @@ final class LGBridgeViewController: CAPBridgeViewController {
         var js = "window.__lgBootId=String(Date.now())+'-'+Math.random();"
         if LGWebStore.shared.nativeTabsActive {
             js += "window.__lgNativeTabs=true;document.documentElement.classList.add('lg-native-tabs');"
+        }
+        if LGSubBarController.shared.glassRowAvailable {
+            // The page then keeps only a placeholder where the capsule row is and lets iOS draw the glass row.
+            js += "window.__lgGlassRow=true;"
         }
         ucc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
@@ -200,6 +226,14 @@ final class LGScriptHandler: NSObject, WKScriptMessageHandler {
             if let hex = body["color"] as? String {
                 LGTabModel.shared.setTint(hex)
             }
+        case "layout":
+            if let mode = body["mode"] as? String {
+                LGTabModel.shared.setLayout(mode)
+            }
+        case "subbar":
+            LGSubBarController.shared.apply(body)
+        case "subbarMove":
+            LGSubBarController.shared.move(body)
         default:
             break
         }
@@ -226,6 +260,234 @@ extension UIColor {
                   green: CGFloat((v >> 8) & 0xFF) / 255.0,
                   blue: CGFloat(v & 0xFF) / 255.0,
                   alpha: 1.0)
+    }
+}
+
+// MARK: - Native Liquid Glass chip row (the secondary switcher under each tab: Study / Practice / Planner)
+
+private func LGNum(_ v: Any?) -> CGFloat {
+    return CGFloat((v as? NSNumber)?.doubleValue ?? 0)
+}
+
+struct LGChip: Identifiable, Equatable {
+    let id: String
+    let label: String
+    let color: UIColor?
+    let selected: Bool
+}
+
+@available(iOS 26.0, *)
+final class LGSubBarModel: ObservableObject {
+    static let shared = LGSubBarModel()
+
+    @Published var chips: [LGChip] = []
+    @Published var tint: Color?          // theme accent, readable shade (same value as the tab bar tint)
+    @Published var fill: Color?          // theme accent, soft base shade (capsule behind the selected chip)
+    @Published var ink: Color?           // text colour on the selected chip
+    @Published var dark: Bool = false    // the app's light/dark mode, so the glass matches the page
+}
+
+@available(iOS 26.0, *)
+struct LGChipButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.55 : 1.0)
+    }
+}
+
+/// One capsule of system Liquid Glass, laid out like the tab bar: the selected chip is highlighted in the theme colour.
+@available(iOS 26.0, *)
+struct LGSubBarView: View {
+    @ObservedObject var model: LGSubBarModel
+    let onTap: (String) -> Void
+
+    private var selFill: Color { model.fill ?? model.tint ?? Color.accentColor }   // capsule behind the selected chip
+    private var selInk: Color { model.ink ?? Color.primary }                        // its text
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    ForEach(model.chips) { chip in
+                        Button {
+                            onTap(chip.id)
+                        } label: {
+                            HStack(spacing: 7) {
+                                if let c = chip.color {
+                                    Circle()
+                                        .fill(Color(uiColor: c))
+                                        .frame(width: 8, height: 8)
+                                        .overlay(Circle().stroke(Color.black.opacity(0.18), lineWidth: 1))
+                                }
+                                Text(chip.label)
+                                    .font(.system(size: 13, weight: chip.selected ? .bold : .semibold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(chip.selected ? selInk : Color.secondary)
+                            .padding(.horizontal, 14)
+                            .frame(height: 36)
+                            .background {
+                                if chip.selected {
+                                    Capsule().fill(selFill)
+                                }
+                            }
+                        }
+                        .buttonStyle(LGChipButtonStyle())
+                        .id(chip.id)
+                    }
+                }
+                .padding(5)
+                .glassEffect(.regular, in: .capsule)      // the system Liquid Glass material, drawn by iOS
+                .padding(.horizontal, 24)                  // room for the glass shadow (a ScrollView clips to its bounds)
+                .padding(.vertical, 24)
+            }
+            .onChange(of: model.chips) { _, chips in
+                if let sel = chips.first(where: { $0.selected }) {
+                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(sel.id, anchor: .center) }
+                }
+            }
+        }
+        .environment(\.colorScheme, model.dark ? .dark : .light)
+    }
+}
+
+/// Lets touches through everywhere except inside `touchRect` (the glass row itself).
+final class LGPassThroughView: UIView {
+    var touchRect: CGRect = .null
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard touchRect.contains(point) else { return nil }      // the page underneath gets the touch
+        let hit = super.hitTest(point, with: event)
+        return hit === self ? nil : hit
+    }
+}
+
+/// Hosts the glass row above the web view. The page reports the placeholder's geometry; this controller keeps
+/// the row glued to it (including while the list scrolls, so the row never stays pinned).
+final class LGSubBarController: UIViewController {
+    static let shared = LGSubBarController()
+
+    private struct Geometry {
+        var x: CGFloat = 0, y: CGFloat = 0, w: CGFloat = 0, h: CGFloat = 0
+        var cw: CGFloat = 0, clipH: CGFloat = 0, offY: CGFloat = 0
+        var mx: CGFloat = 24                       // horizontal room for the glass shadow
+    }
+
+    private let margin: CGFloat = 24                 // room around the row for the glass shadow / glow
+    private let clipView = LGPassThroughView()
+    private var host: UIViewController?              // UIHostingController<LGSubBarView>, iOS 26+
+    private var geometry = Geometry()
+    private(set) var visible = false
+    /// True once the SwiftUI glass row exists; the page then hides its own row and reports the geometry.
+    private(set) var glassRowAvailable = false
+
+    override func loadView() {
+        view = clipView
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        view.clipsToBounds = true
+        view.isHidden = true
+    }
+
+    /// Creates the SwiftUI row. Only does anything on iOS 26+ (the glass APIs do not exist before).
+    func setupIfPossible() {
+        guard #available(iOS 26.0, *), host == nil else { return }
+        let h = UIHostingController(rootView: LGSubBarView(model: LGSubBarModel.shared, onTap: { id in
+            LGWebStore.shared.subBarTap(id)
+        }))
+        h.view.backgroundColor = .clear
+        host = h
+        addChild(h)
+        view.addSubview(h.view)
+        h.didMove(toParent: self)
+        glassRowAvailable = true
+    }
+
+    /// Re-parents the row onto the tab host that currently shows the web view (always on top of it).
+    func attach(to parent: UIViewController) {
+        guard host != nil else { return }
+        if self.parent !== parent {
+            if self.parent != nil {
+                willMove(toParent: nil)
+                view.removeFromSuperview()
+                removeFromParent()
+            }
+            parent.addChild(self)
+            parent.view.addSubview(view)
+            didMove(toParent: parent)
+        } else {
+            parent.view.bringSubviewToFront(view)
+        }
+        applyGeometry()
+    }
+
+    /// {type:'subbar', visible, x, y, w, h, cw, clipH, offY, mx, tint, fill, ink, dark, chips:[{id,label,color,sel}]}
+    func apply(_ body: [String: Any]) {
+        visible = (body["visible"] as? NSNumber)?.boolValue ?? false
+        guard visible else {
+            applyGeometry()
+            return
+        }
+        geometry.x = LGNum(body["x"])
+        geometry.y = LGNum(body["y"])
+        geometry.w = LGNum(body["w"])
+        geometry.h = LGNum(body["h"])
+        geometry.cw = LGNum(body["cw"])
+        geometry.clipH = LGNum(body["clipH"])
+        geometry.offY = LGNum(body["offY"])
+        if body["mx"] != nil { geometry.mx = LGNum(body["mx"]) }
+        if let list = body["chips"] as? [[String: Any]] {
+            let chips: [LGChip] = list.compactMap { d in
+                guard let id = d["id"] as? String else { return nil }
+                return LGChip(id: id,
+                              label: (d["label"] as? String) ?? id,
+                              color: (d["color"] as? String).flatMap { UIColor(lgHex: $0) },
+                              selected: (d["sel"] as? NSNumber)?.boolValue ?? false)
+            }
+            if #available(iOS 26.0, *) {
+                let m = LGSubBarModel.shared
+                if m.chips != chips { m.chips = chips }
+                let tint: Color? = (body["tint"] as? String).flatMap { UIColor(lgHex: $0) }.map { Color(uiColor: $0) }
+                if m.tint != tint { m.tint = tint }
+                let fill: Color? = (body["fill"] as? String).flatMap { UIColor(lgHex: $0) }.map { Color(uiColor: $0) }
+                if m.fill != fill { m.fill = fill }
+                let ink: Color? = (body["ink"] as? String).flatMap { UIColor(lgHex: $0) }.map { Color(uiColor: $0) }
+                if m.ink != ink { m.ink = ink }
+                let dark = (body["dark"] as? NSNumber)?.boolValue ?? false
+                if m.dark != dark { m.dark = dark }
+            }
+        }
+        applyGeometry()
+    }
+
+    /// {type:'subbarMove', y, clipH, offY} — sent while the list scrolls.
+    func move(_ body: [String: Any]) {
+        guard visible else { return }
+        geometry.y = LGNum(body["y"])
+        geometry.clipH = LGNum(body["clipH"])
+        geometry.offY = LGNum(body["offY"])
+        applyGeometry()
+    }
+
+    func applyGeometry() {
+        guard visible, host != nil, let wv = LGWebStore.shared.webView, let container = view.superview else {
+            view.isHidden = true
+            return
+        }
+        let g = geometry
+        // Page coordinates are relative to the web view's viewport; the web view itself may sit anywhere in its tab.
+        let base = wv.convert(wv.bounds.origin, to: container)
+        let origin = CGPoint(x: -wv.scrollView.contentOffset.x, y: -wv.scrollView.contentOffset.y)
+        view.frame = CGRect(x: base.x + g.x + origin.x - g.mx,
+                            y: base.y + g.y + origin.y,
+                            width: g.w + g.mx * 2,
+                            height: max(0, g.clipH) + margin)
+        view.isHidden = g.clipH <= 0.5
+        // Only the row itself takes touches; the room around it (glass shadow) lets the page scroll underneath.
+        let rowW = max(0, min(g.cw, g.w))
+        clipView.touchRect = CGRect(x: g.mx, y: g.offY, width: rowW, height: g.h)
+        host?.view.frame = CGRect(x: g.mx - margin, y: g.offY - margin, width: rowW + margin * 2, height: g.h + margin * 2)
     }
 }
 
@@ -258,6 +520,7 @@ final class LGTabHostViewController: UIViewController {
         let store = LGWebStore.shared
         if store.bridge.parent === self {
             store.pushInsets(store.effectiveInsets(for: self))
+            LGSubBarController.shared.applyGeometry()      // rotation / split view: keep the glass row on its placeholder
         }
     }
 
@@ -301,31 +564,36 @@ struct LGTabRoot: View {
     }
 
     var body: some View {
-        let root = TabView(selection: $model.selection) {
-            Tab(LGTab.home.title, systemImage: LGTab.home.symbol, value: LGTab.home) {
-                LGWebTab(tab: .home).ignoresSafeArea()
+        if model.showTabBar {
+            let root = TabView(selection: $model.selection) {
+                Tab(LGTab.home.title, systemImage: LGTab.home.symbol, value: LGTab.home) {
+                    LGWebTab(tab: .home).ignoresSafeArea()
+                }
+                Tab(LGTab.study.title, systemImage: LGTab.study.symbol, value: LGTab.study) {
+                    LGWebTab(tab: .study).ignoresSafeArea()
+                }
+                Tab(LGTab.practice.title, systemImage: LGTab.practice.symbol, value: LGTab.practice) {
+                    LGWebTab(tab: .practice).ignoresSafeArea()
+                }
+                Tab(LGTab.planner.title, systemImage: LGTab.planner.symbol, value: LGTab.planner) {
+                    LGWebTab(tab: .planner).ignoresSafeArea()
+                }
             }
-            Tab(LGTab.study.title, systemImage: LGTab.study.symbol, value: LGTab.study) {
-                LGWebTab(tab: .study).ignoresSafeArea()
+            .tabViewStyle(.tabBarOnly)               // the HTML sidebar stays the only sidebar (no system sidebar toggle)
+            .tabBarMinimizeBehavior(.never)          // the page scrolls inside an HTML element, which iOS cannot observe
+            .onChange(of: model.selection) { _, newValue in
+                model.selectionDidChange(newValue)
             }
-            Tab(LGTab.practice.title, systemImage: LGTab.practice.symbol, value: LGTab.practice) {
-                LGWebTab(tab: .practice).ignoresSafeArea()
+            // The system tab bar follows the app's accent colour (sent by nav-shell.js as {type:'theme'}).
+            // Color? is a View, so a nil tint is simply an empty modifier and the system blue stays in use.
+            if let tint = tint {
+                root.tint(tint)
+            } else {
+                root
             }
-            Tab(LGTab.planner.title, systemImage: LGTab.planner.symbol, value: LGTab.planner) {
-                LGWebTab(tab: .planner).ignoresSafeArea()
-            }
-        }
-        .tabViewStyle(.tabBarOnly)               // the HTML sidebar stays the only sidebar (no system sidebar toggle)
-        .tabBarMinimizeBehavior(.never)          // the page scrolls inside an HTML element, which iOS cannot observe
-        .onChange(of: model.selection) { _, newValue in
-            model.selectionDidChange(newValue)
-        }
-        // The system tab bar follows the app's accent colour (sent by nav-shell.js as {type:'theme'}).
-        // Color? is a View, so a nil tint is simply an empty modifier and the system blue stays in use.
-        if let tint = tint {
-            root.tint(tint)
         } else {
-            root
+            // Layout mode "sidebar only": no tab bar, the page's own sidebar is the only navigation.
+            LGWebTab(tab: .home).ignoresSafeArea()
         }
     }
 }
@@ -340,6 +608,7 @@ final class LGRootViewController: UIViewController {
         let forceFallback = ProcessInfo.processInfo.arguments.contains("-lgNoNativeTabs")
         if #available(iOS 26.0, *), !forceFallback {
             LGWebStore.shared.nativeTabsActive = true        // must be set before the bridge is created
+            LGSubBarController.shared.setupIfPossible()       // the Liquid Glass chip row (iOS 26+); before the web view exists
             let host = UIHostingController(rootView: LGTabRoot(model: LGTabModel.shared))
             addChild(host)
             host.view.frame = view.bounds
@@ -366,7 +635,8 @@ final class LGDiagnostics {
 
     func noteMessage(type: String, body: [String: Any]) {
         guard enabled else { return }
-        let detail = (body["group"] as? String) ?? (body["color"] as? String) ?? ""
+        if type == "subbarMove" { return }                    // sent on every scrolled frame
+        let detail = (body["group"] as? String) ?? (body["color"] as? String) ?? (body["mode"] as? String) ?? ""
         messages.append("\(type):\(detail)")
     }
 
@@ -395,6 +665,8 @@ final class LGDiagnostics {
         report["iosVersion"] = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
         report["nativeTabsActive"] = LGWebStore.shared.nativeTabsActive
         report["tint"] = LGTabModel.shared.tintHex ?? ""
+        report["tabBarShown"] = LGTabModel.shared.showTabBar
+        report["subBarShown"] = LGSubBarController.shared.visible
         report["messagesFromWeb"] = messages
 
         var hits: [[String: Any]] = []
