@@ -282,8 +282,6 @@ final class LGSubBarModel: ObservableObject {
 
     @Published var chips: [LGChip] = []
     @Published var tint: Color?          // theme accent, readable shade (same value as the tab bar tint)
-    @Published var fill: Color?          // theme accent, soft base shade (capsule behind the selected chip)
-    @Published var ink: Color?           // text colour on the selected chip
     @Published var dark: Bool = false    // the app's light/dark mode, so the glass matches the page
 }
 
@@ -294,14 +292,14 @@ struct LGChipButtonStyle: ButtonStyle {
     }
 }
 
-/// One capsule of system Liquid Glass, laid out like the tab bar: the selected chip is highlighted in the theme colour.
+/// One capsule of system Liquid Glass, laid out like the system tab bar: same material, same selection
+/// style (a soft grey capsule behind the selected item, its label in the theme colour).
 @available(iOS 26.0, *)
 struct LGSubBarView: View {
     @ObservedObject var model: LGSubBarModel
     let onTap: (String) -> Void
 
-    private var selFill: Color { model.fill ?? model.tint ?? Color.accentColor }   // capsule behind the selected chip
-    private var selInk: Color { model.ink ?? Color.primary }                        // its text
+    private var selTint: Color { model.tint ?? Color.accentColor }     // label of the selected chip
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -322,12 +320,12 @@ struct LGSubBarView: View {
                                     .font(.system(size: 13, weight: chip.selected ? .bold : .semibold))
                                     .lineLimit(1)
                             }
-                            .foregroundStyle(chip.selected ? selInk : Color.secondary)
+                            .foregroundStyle(chip.selected ? selTint : Color.primary)
                             .padding(.horizontal, 14)
                             .frame(height: 36)
                             .background {
                                 if chip.selected {
-                                    Capsule().fill(selFill)
+                                    Capsule().fill(Color.primary.opacity(0.085))   // as in the system tab bar
                                 }
                             }
                         }
@@ -336,7 +334,7 @@ struct LGSubBarView: View {
                     }
                 }
                 .padding(5)
-                .glassEffect(.regular, in: .capsule)      // the system Liquid Glass material, drawn by iOS
+                .glassEffect(.regular, in: .capsule)       // the same system Liquid Glass material as the tab bar
                 .padding(.horizontal, 24)                  // room for the glass shadow (a ScrollView clips to its bounds)
                 .padding(.vertical, 24)
             }
@@ -422,7 +420,7 @@ final class LGSubBarController: UIViewController {
         applyGeometry()
     }
 
-    /// {type:'subbar', visible, x, y, w, h, cw, clipH, offY, mx, tint, fill, ink, dark, chips:[{id,label,color,sel}]}
+    /// {type:'subbar', visible, x, y, w, h, cw, clipH, offY, mx, tint, dark, chips:[{id,label,color,sel}]}
     func apply(_ body: [String: Any]) {
         visible = (body["visible"] as? NSNumber)?.boolValue ?? false
         guard visible else {
@@ -450,10 +448,6 @@ final class LGSubBarController: UIViewController {
                 if m.chips != chips { m.chips = chips }
                 let tint: Color? = (body["tint"] as? String).flatMap { UIColor(lgHex: $0) }.map { Color(uiColor: $0) }
                 if m.tint != tint { m.tint = tint }
-                let fill: Color? = (body["fill"] as? String).flatMap { UIColor(lgHex: $0) }.map { Color(uiColor: $0) }
-                if m.fill != fill { m.fill = fill }
-                let ink: Color? = (body["ink"] as? String).flatMap { UIColor(lgHex: $0) }.map { Color(uiColor: $0) }
-                if m.ink != ink { m.ink = ink }
                 let dark = (body["dark"] as? NSNumber)?.boolValue ?? false
                 if m.dark != dark { m.dark = dark }
             }
@@ -486,7 +480,8 @@ final class LGSubBarController: UIViewController {
         view.isHidden = g.clipH <= 0.5
         // Only the row itself takes touches; the room around it (glass shadow) lets the page scroll underneath.
         let rowW = max(0, min(g.cw, g.w))
-        clipView.touchRect = CGRect(x: g.mx, y: g.offY, width: rowW, height: g.h)
+        // (a few points of slack: the web view's and SwiftUI's text metrics can differ by a fraction of a point)
+        clipView.touchRect = CGRect(x: g.mx - 12, y: g.offY, width: rowW + 24, height: g.h)
         host?.view.frame = CGRect(x: g.mx - margin, y: g.offY - margin, width: rowW + margin * 2, height: g.h + margin * 2)
     }
 }

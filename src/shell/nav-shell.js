@@ -216,23 +216,54 @@
       mx: Math.max(0, Math.min(SUB_MARGIN, padL))   // horizontal room for the glass shadow (never past the content column)
     };
   }
+  /* The glass row is drawn by iOS on top of the whole web view, so it would also float above a sheet,
+     dialog or panel that the page opens. Whenever anything that is not the content itself covers the
+     row, the row steps aside (the page keeps its invisible placeholder, so nothing shifts). */
+  function subBarCovered(g) {
+    if (!document.elementsFromPoint) return false;
+    var main = mainEl(); if (!main) return false;
+    var vw = window.innerWidth || 0, vh = window.innerHeight || 0;
+    var w = Math.min(g.cw, g.w), y = g.y + g.clipH / 2;
+    var xs = [g.x + 4, g.x + w / 2, g.x + w - 4];
+    for (var i = 0; i < xs.length; i++) {
+      var x = xs[i];
+      if (x < 0 || y < 0 || x >= vw || y >= vh) continue;       // outside the viewport: nothing to check
+      var stack = document.elementsFromPoint(x, y), onContent = false;
+      for (var j = 0; j < stack.length; j++) {
+        if (stack[j] === main) { onContent = true; break; }
+        if (!main.contains(stack[j])) return true;               // something on top that is not the content
+      }
+      if (!onContent) return true;
+    }
+    return false;
+  }
+  var coverRaf = 0;
+  function watchCover() {
+    if (!window.MutationObserver) return;
+    try {
+      new MutationObserver(function () {
+        if (coverRaf) return;
+        coverRaf = requestAnimationFrame(function () { coverRaf = 0; safe(reportSubBar); });
+      }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'open', 'hidden'] });
+    } catch (e) { /* ignore */ }
+  }
   function reportSubBar() {
     if (!GLASS_ROW) return;
     var bar = document.getElementById('lgSubnav');
     var g = bar && curChips.length ? subBarGeom() : null;
+    if (g && subBarCovered(g)) g = null;                           // a sheet is open: the glass row steps aside
     if (!g) {
       if (lastSub.visible !== false) { lastSub = { visible: false }; postNative({ type: 'subbar', visible: false }); }
       return;
     }
     var tint = resolvedAccent(), dark = isDarkNow();
-    var fill = cssColorToHex('var(--accent)'), ink = cssColorToHex('var(--accent-ink)');
     var chips = curChips.map(function (c) { return { id: c.id, label: c.label, color: cssColorToHex(c.color), sel: !!c.selected }; });
-    var key = JSON.stringify([chips, tint, fill, ink, dark, Math.round(g.x), Math.round(g.w), Math.round(g.h), g.cw, g.mx]);
+    var key = JSON.stringify([chips, tint, dark, Math.round(g.x), Math.round(g.w), Math.round(g.h), g.cw, g.mx]);
     if (key !== lastSub.key) {
       lastSub = { key: key, visible: true };
       postNative({
         type: 'subbar', visible: true, x: g.x, y: g.y, w: g.w, h: g.h, cw: g.cw, clipH: g.clipH, offY: g.offY, mx: g.mx,
-        tint: tint, fill: fill, ink: ink, dark: dark, chips: chips
+        tint: tint, dark: dark, chips: chips
       });
     } else {
       reportSubBarMove(g);
@@ -369,6 +400,8 @@
 
   /* ---------------- accent colour (drives the existing --accent tokens via html[data-accent]) ---------------- */
   var ACCENT_KEY = 'studyhub_accent_color';           // new, independent key; studyhub_theme_mode untouched
+  var ACCENT_CUSTOM_KEY = 'studyhub_accent_custom';   // palette derived from the colour picked in the system colour picker
+  var ACCENT_VARS = ['--accent', '--accent-hover', '--accent-ink', '--accent-text'];
   var ACCENTS = [
     { k: 'default',     en: 'Default (Black)', zh: '默认（黑色）' },
     { k: 'lavender',    en: 'Lavender Mist',   zh: '灰雾薰衣草' },
@@ -392,11 +425,51 @@
       v = LEGACY_ACCENTS[v];
       try { localStorage.setItem(ACCENT_KEY, v); } catch (e) { /* ignore */ }
     }
+    if (v === 'custom' && getCustomPalette()) return 'custom';
     return ACCENTS.some(function (a) { return a.k === v; }) ? v : 'default';
+  }
+
+  /* ---- any colour: picked with the system colour picker (<input type="color">, the same control the
+     subject colours use). The page only stores the colour; the four accent tokens are derived from it. */
+  function getCustomPalette() {
+    try {
+      var p = JSON.parse(localStorage.getItem(ACCENT_CUSTOM_KEY) || 'null');
+      return p && /^#[0-9A-F]{6}$/.test(p.base) ? p : null;
+    } catch (e) { return null; }
+  }
+  function paletteFromHex(hex) {
+    var base = [parseInt(hex.substr(1, 2), 16), parseInt(hex.substr(3, 2), 16), parseInt(hex.substr(5, 2), 16)];
+    function ch(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+    function lum(c) { return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]); }
+    function ratio(l1, l2) { return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05); }
+    function toHex(c) { return '#' + c.map(function (v) { return ('0' + Math.round(Math.max(0, Math.min(255, v))).toString(16)).slice(-2); }).join('').toUpperCase(); }
+    function mix(c, t, k) { return [c[0] + (t - c[0]) * k, c[1] + (t - c[1]) * k, c[2] + (t - c[2]) * k]; }
+    function inkFor(c) { var L = lum(c); return ratio(L, 1) >= ratio(L, lum([29, 29, 31])) ? '#FFFFFF' : '#1D1D1F'; }   // text ON the accent
+    function until(c, target, step, need) { var i = 0; while (ratio(lum(c), target) < need && i++ < 80) c = mix(c, step[0], step[1]); return c; }
+    var darkSurface = lum([28, 28, 30]);
+    var text = until(base, 1, [0, 0.05], 4.5);                 // accent-coloured text on white  (>= 4.5:1)
+    var textDark = until(base, darkSurface, [255, 0.05], 4.5); // accent-coloured text on dark surfaces
+    var baseDark = base;                                       // in dark mode a very dark accent would vanish: lift it
+    if (ratio(lum(base), darkSurface) < 3) baseDark = until(base, darkSurface, [255, 0.05], 3);
+    return {
+      base: toHex(base), hover: toHex(mix(base, 0, 0.05)), ink: inkFor(base), text: toHex(text),
+      baseDark: toHex(baseDark), hoverDark: toHex(mix(baseDark, 0, 0.05)), inkDark: inkFor(baseDark), textDark: toHex(textDark)
+    };
+  }
+  function applyCustomVars() {
+    var p = getCustomPalette(); if (!p) return false;
+    var st = document.documentElement.style, dark = isDarkNow();
+    st.setProperty('--accent', dark && p.baseDark ? p.baseDark : p.base);
+    st.setProperty('--accent-hover', dark && p.hoverDark ? p.hoverDark : p.hover);
+    st.setProperty('--accent-ink', dark && p.inkDark ? p.inkDark : p.ink);
+    st.setProperty('--accent-text', dark ? p.textDark : p.text);
+    return true;
   }
   function applyAccent(k) {
     var h = document.documentElement;
+    ACCENT_VARS.forEach(function (n) { h.style.removeProperty(n); });      // drop a previous custom colour
     if (k && k !== 'default') h.setAttribute('data-accent', k); else h.removeAttribute('data-accent');
+    if (k === 'custom') applyCustomVars();
     postTheme();
   }
 
@@ -423,6 +496,7 @@
     } catch (e) { return ''; }
   }
   function postTheme() {
+    if (getAccent() === 'custom') applyCustomVars();   // light/dark may have just changed
     if (!NATIVE) return;                       // only the app has a native tab bar to tint
     var c = resolvedAccent();
     if (c) postNative({ type: 'theme', color: c });
@@ -436,21 +510,39 @@
   function markSwatches(k) {
     var nodes = document.querySelectorAll('.lg-sw');
     Array.prototype.forEach.call(nodes, function (b) { b.setAttribute('aria-checked', b.getAttribute('data-k') === k ? 'true' : 'false'); });
+    var lab = document.getElementById('lgAccentCustomSw'), p = lab && getCustomPalette();
+    if (lab && p) lab.style.setProperty('--custom', p.base);
   }
+  window.lgSetCustomAccent = function (hex) {
+    if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
+    var p = paletteFromHex(hex);
+    try { localStorage.setItem(ACCENT_CUSTOM_KEY, JSON.stringify(p)); localStorage.setItem(ACCENT_KEY, 'custom'); } catch (e) { /* ignore */ }
+    applyAccent('custom'); markSwatches('custom');
+  };
   window.lgSetAccent = function (k) {
     if (!ACCENTS.some(function (a) { return a.k === k; })) return;
     try { localStorage.setItem(ACCENT_KEY, k); } catch (e) { /* ignore */ }
     applyAccent(k); markSwatches(k);
   };
   window.lgAccentPickerHTML = function () {
-    var cur = getAccent(), zh = isZh();
+    var cur = getAccent(), zh = isZh(), cp = getCustomPalette();
     var sw = ACCENTS.map(function (a) {
       var name = zh ? a.zh : a.en;
       return '<button type="button" class="lg-sw" role="radio" data-k="' + a.k + '" aria-label="' + name + '" title="' + name +
              '" aria-checked="' + (a.k === cur ? 'true' : 'false') + '" onclick="lgSetAccent(\'' + a.k + '\')"></button>';
     }).join('');
+    // last swatch = any colour: a real <input type="color">, so iOS opens its own system colour picker
+    var cname = zh ? '自定义颜色' : 'Custom Color';
+    var cval = (cp ? cp.base : (cssColorToHex('var(--accent)') || '#D8C8D8')).toLowerCase();
+    sw += '<label class="lg-sw lg-sw-custom" id="lgAccentCustomSw" data-k="custom" role="radio" aria-checked="' + (cur === 'custom' ? 'true' : 'false') +
+          '" title="' + cname + '" aria-label="' + cname + '" style="--custom:' + (cp ? cp.base : '#FFFFFF') + '">' +
+          '<input type="color" id="lgAccentCustom" value="' + cval + '" aria-label="' + cname + '"' +
+          ' onclick="if(localStorage.getItem(\'' + ACCENT_CUSTOM_KEY + '\'))lgSetCustomAccent(this.value)"' +
+          ' oninput="lgSetCustomAccent(this.value)" onchange="lgSetCustomAccent(this.value)"></label>';
     return '<div class="lg-accent-row"><div class="lg-accent-title">' + (zh ? '强调色' : 'Accent Color') + '</div>' +
-           '<div class="lg-accent-desc">' + (zh ? '用于导航栏选中状态、主要按钮和进度条等强调元素。' : 'Used for the tab bar, primary buttons, progress and other highlights.') + '</div>' +
+           '<div class="lg-accent-desc">' +
+           (zh ? '用于导航栏选中状态、主要按钮和进度条等强调元素。点最后的彩色圆点可以用系统取色器选任意颜色。'
+               : 'Used for the tab bar, primary buttons, progress and other highlights. Tap the rainbow dot last to pick any colour with the system colour picker.') + '</div>' +
            '<div class="lg-swatches" role="radiogroup" aria-label="' + (zh ? '强调色' : 'Accent Color') + '">' + sw + '</div></div>';
   };
 
@@ -541,6 +633,7 @@
       }
       var toggleBtn = document.getElementById('topbarSidebarToggle');
       if (toggleBtn) toggleBtn.addEventListener('click', scheduleSubBarReport);
+      watchCover();                                                // sheets / dialogs open and close without any layout change
     }
     window.__lgShell = { sync: sync, go: go, goNative: goNative, subbarTap: subbarTap };
     if (NATIVE) postNative({ type: 'ready' });      // Swift answers with the real safe-area insets

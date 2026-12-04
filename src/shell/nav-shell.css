@@ -208,22 +208,20 @@ body.lg-typing .lg-nav{ transform: translateY(calc(100% + 24px)); opacity: 0; }
   display: inline-flex; align-items: center; gap: 7px;
   min-height: 36px; padding: 0 14px;
   border: 0; border-radius: 999px; background: none;
-  color: var(--ink-secondary);
+  color: var(--ink);
   font-size: 13px; font-weight: 600; white-space: nowrap;
   -webkit-tap-highlight-color: transparent;
   transition: background .2s ease, color .2s ease, box-shadow .2s ease;
 }
 .lg-chip:active{ background: rgba(120,120,128,.12); }
 .lg-chip:active{ background: color-mix(in srgb, var(--ink) 7%, transparent); }
+/* selected chip: the same treatment the system tab bar gives the selected tab
+   (a soft grey capsule, label in the theme colour) */
 .lg-chip[aria-selected="true"]{
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: rgba(120,120,128,.12);                                           /* fallback */
+  background: color-mix(in srgb, var(--ink) 8.5%, transparent);
+  color: var(--accent-text);
   font-weight: 700;
-  box-shadow: 0 3px 10px rgba(0,0,0,.14);                                      /* fallback */
-  box-shadow:
-    inset 0 1px 0 var(--glass-highlight),
-    inset 0 -6px 14px var(--glass-highlight-soft),
-    0 3px 10px color-mix(in srgb, var(--accent) 38%, transparent);
 }
 .lg-chip .lg-dot{ width: 8px; height: 8px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); }
 
@@ -310,6 +308,18 @@ html[data-theme="dark"][data-accent]{ --accent-text:var(--accent); }
 .lg-sw[data-k="cream"]      { --sw: var(--ac-cream); }
 .lg-sw[data-k="haze-purple"]{ --sw: var(--ac-haze-purple); }
 .lg-sw:active{ transform: scale(.92); }
+/* last swatch = any colour: a real <input type="color">, so iOS opens its own system colour picker */
+/* rainbow ring = "any colour"; the middle shows the colour that was picked */
+.lg-sw-custom{
+  display: inline-block; position: relative; cursor: pointer;
+  background:
+    radial-gradient(circle closest-side, var(--custom, #FFFFFF) 0 58%, transparent 61%),
+    conic-gradient(from 0deg, #ff3b30, #ff9500, #ffcc00, #34c759, #5ac8fa, #007aff, #af52de, #ff2d55, #ff3b30);
+}
+.lg-sw-custom input[type="color"]{
+  position: absolute; inset: -6px; width: calc(100% + 12px); height: calc(100% + 12px);
+  opacity: 0; cursor: pointer; border: 0; padding: 0; margin: 0;
+}
 .lg-sw[aria-checked="true"]{               /* ring marker: clear, not loud (deeper shade for pale colours) */
   box-shadow: 0 0 0 2.5px var(--bg-card), 0 0 0 4.5px var(--accent-text);
 }
@@ -405,6 +415,9 @@ html[data-layout="fullscreen"] #topbarSidebarToggle{ display: none !important; }
 @media (min-width: 769px){
   html[data-layout="fullscreen"] .lg-nav{ left: var(--safe-left) !important; }
 }
+/* Full-screen layout hides the sidebar, so Settings (normally a sidebar item) gets its own top-bar button. */
+.lg-settings-btn{ display: none !important; }
+html[data-layout="fullscreen"] .topbar .lg-settings-btn{ display: inline-flex !important; }
 /* "sidebar only": no tab bar at all (the app hides the system one the same way) */
 html[data-layout="sidebar"]{ --nav-h: 0px; --nav-gap: 0px; }
 html[data-layout="sidebar"] .lg-nav{ display: none !important; }
