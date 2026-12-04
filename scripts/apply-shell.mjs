@@ -35,10 +35,15 @@ export function applyShell(html, root = process.cwd()) {
   //    Keys must stay in sync with ACCENTS / LEGACY_ACCENTS / LAYOUTS in src/shell/nav-shell.js
   //    (a value saved with the previous palette is mapped to the closest soft colour).
   const boot =
-    `<script id="lg-accent-boot">(function(){try{var k=localStorage.getItem('studyhub_accent_color');` +
+    `<script id="lg-accent-boot">(function(){try{var d=document.documentElement,k=localStorage.getItem('studyhub_accent_color');` +
     `var L={blue:'haze-blue',purple:'haze-purple',pink:'rose',green:'sage',brown:'oat'};if(L[k])k=L[k];` +
-    `if(/^(lavender|rose|sage|haze-blue|oat|apricot|olive|cashmere|cream|haze-purple)$/.test(k))` +
-    `document.documentElement.setAttribute('data-accent',k);` +
+    `if(k==='custom'){var p=JSON.parse(localStorage.getItem('studyhub_accent_custom')||'null');` +
+    `if(p&&/^#[0-9A-F]{6}$/.test(p.base)){d.setAttribute('data-accent','custom');` +
+    `var m=localStorage.getItem('studyhub_theme_mode'),dk=m==='dark'||(m!=='light'&&!!(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches));` +
+    `var s=d.style,b=dk&&p.baseDark?p.baseDark:p.base;s.setProperty('--accent',b);s.setProperty('--accent-hover',dk&&p.hoverDark?p.hoverDark:p.hover);` +
+    `s.setProperty('--accent-ink',dk&&p.inkDark?p.inkDark:p.ink);s.setProperty('--accent-text',dk?p.textDark:p.text);}}` +
+    `else if(/^(lavender|rose|sage|haze-blue|oat|apricot|olive|cashmere|cream|haze-purple)$/.test(k))` +
+    `d.setAttribute('data-accent',k);` +
     `var y=localStorage.getItem('studyhub_layout_mode');if(/^(both|fullscreen|sidebar)$/.test(y))` +
     `document.documentElement.setAttribute('data-layout',y);}catch(e){}})();</script>`;
   if (html.split('<head>').length !== 2) throw new Error('apply-shell: expected exactly one <head>');

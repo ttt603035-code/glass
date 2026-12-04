@@ -25,9 +25,13 @@ LGRootViewController（SceneDelegate 里作为 rootViewController，替换原来
   和顶部/底部系统标签栏是同一种系统材质。网页里的 `#lgSubnav` 只留一个占位（透明、不接收点击），
   原生行叠在它正上方；页面用 `{type:'subbar', …}` 把胶囊文字、选中项、颜色、位置告诉原生，
   原生点击后用 `window.__lgShell.subbarTap(id)` 让网页执行和原来 HTML 胶囊完全一样的跳转。
+- **外观和系统标签栏一致**：整行是系统玻璃胶囊；选中的那一项和系统标签栏选中的 Tab 一样——浅灰色小胶囊 + 主题色文字
+  （不再用实心主题色块）。浅色模式下玻璃带一点白色 tint，让它在近白页面上和系统标签栏一样亮。
 - **不固定**：行就在内容顶部，往下滑会跟着列表一起滚出屏幕（`position: relative`，不再是 sticky）。
   原生行每帧跟随占位的位置，滚到内容区上沿之外就被裁掉。
-- **降级**：iOS < 26、浏览器、主屏幕网页版没有 `window.__lgGlassRow` 标志，胶囊行仍是 HTML/CSS 版本。
+- **不挡弹窗**：原生行画在整个网页之上，所以页面打开任何面板/弹窗（设置、Colours 取色器、Review 详情等）盖住这一行时，
+  网页会通知原生把玻璃行隐藏，关掉面板后自动恢复（`elementsFromPoint` 检查，不靠类名白名单）。
+- **降级**：iOS < 26、浏览器、主屏幕网页版没有 `window.__lgGlassRow` 标志，胶囊行仍是 HTML/CSS 版本（选中样式同样改成灰色胶囊 + 主题色文字）。
 - 已知限制：原生行是原生横向滚动视图，手指正好按在这一行上往上下滑时，列表不会跟着滚（按在行以外的地方照常）。
 
 ## 界面布局（设置 → 外观 → 界面布局）
@@ -36,11 +40,17 @@ LGRootViewController（SceneDelegate 里作为 rootViewController，替换原来
   - **侧边栏**（`sidebar`）：只显示侧边栏；网页发 `{type:'layout', mode:'sidebar'}`，原生隐藏系统标签栏（浏览器里隐藏 HTML 栏）。
   - **共同显示**（`both`，默认）：侧边栏 + 标签栏，和之前一样。
 - 布局通过 `html[data-layout]` 生效（`scripts/apply-shell.mjs` 注入的启动脚本在首屏前就设好，不会闪一下）。
+- **全屏时设置入口**：侧边栏被隐藏后，设置（原本在侧边栏 System → Settings）会从顶栏的 **Settings** 按钮打开，
+  按钮排在 Sync 前面，只在全屏布局下出现（`#lgTopbarSettings`，`src/index.html`）。
 
 ## 主题色（强调色）
 - 设置 → 外观里可选：默认（黑色）+ 10 个柔和浅色：灰雾薰衣草 `#D8C8D8`、奶雾豆沙 `#D9BFC0`、鼠尾草绿 `#C7D3CA`、
   雾霾蓝 `#C5D2DC`、燕麦奶茶 `#E5D4C1`、裸杏粉 `#E5D5C9`、灰调橄榄 `#D8D5C5`、羊绒灰棕 `#D8CFC5`、奶油黄 `#E9DFC3`、雾霾紫 `#CFC9DC`。
   保存在 `localStorage['studyhub_accent_color']`；旧版 5 个颜色（blue/purple/pink/green/brown）会自动映射到最接近的新色。
+- **自选任意颜色**：色板最后一个彩色圆点是一个真正的 `<input type="color">`，iOS 上点它会打开系统自带的取色器
+  （Grid / Spectrum / Sliders，和 Subject 颜色用的是同一个系统控件）。选中的颜色存到 `localStorage['studyhub_accent_custom']`
+  （一个 JSON：`base / hover / ink / text` 以及深色模式用的 `baseDark / hoverDark / inkDark / textDark`），
+  `studyhub_accent_color` 记为 `custom`；四个 `--accent*` 变量由页面按对比度自动推导（文字色保证 ≥ 4.5:1）。
 - 三个变量（`src/shell/nav-shell.css` 定义，浅色/深色通用）：
   `--accent` 背景色本身；`--accent-ink` 压在强调色背景上的文字（浅色系用深色字）；`--accent-text` 普通背景上的强调色文字
   （浅色模式用同色相的加深色，保证可读；深色模式就是主题色本身）。
