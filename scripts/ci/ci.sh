@@ -10,23 +10,25 @@ cmd_install_native() {
   # Runs on the macOS runner after `npx cap add ios`. Fails loudly (so CI can fall back) if anything does not match.
 
   APP_DIR="ios/App/App"
-  SB="$APP_DIR/Base.lproj/Main.storyboard"
+  SD="$APP_DIR/SceneDelegate.swift"
 
   test -f native/ios/LGNativeShell.swift || { echo "native/ios/LGNativeShell.swift missing"; exit 1; }
-  if [ ! -f "$SB" ]; then
-    echo "Main.storyboard not at expected path. Found:"; find ios -name "Main.storyboard" || true; exit 1
-  fi
 
   # 1) the Swift source
   cp native/ios/LGNativeShell.swift "$APP_DIR/LGNativeShell.swift"
 
-  # 2) storyboard: initial view controller CAPBridgeViewController -> LGRootViewController (the documented way to subclass it)
-  if ! grep -q 'customClass="CAPBridgeViewController"' "$SB"; then
-    echo "Storyboard does not reference CAPBridgeViewController; its contents:"; cat "$SB"; exit 1
+  # 2) root view controller: CAPBridgeViewController -> LGRootViewController.
+  #    Capacitor 8 creates the root view controller in code in SceneDelegate
+  #    (window?.rootViewController = CAPBridgeViewController()) and that window replaces the one UIKit may have
+  #    created from Main.storyboard, so editing the storyboard alone never reaches the screen.
+  #    The storyboard is left untouched on purpose: a second LGRootViewController created from it would start a
+  #    second diagnostics/self-test run on the shared singletons.
+  if ! grep -q 'rootViewController = CAPBridgeViewController()' "$SD"; then
+    echo "SceneDelegate.swift does not create CAPBridgeViewController in code; its contents:"; cat "$SD" 2>/dev/null || echo "(not found: $SD)"; exit 1
   fi
-  sed -i '' -E 's/customClass="CAPBridgeViewController"/customClass="LGRootViewController"/; s/customModule="Capacitor"/customModule="App"/' "$SB"
-  grep -q 'customClass="LGRootViewController"' "$SB" || { echo "storyboard patch failed"; exit 1; }
-  echo "storyboard now uses:"; grep -n 'customClass=' "$SB" || true
+  sed -i '' 's/rootViewController = CAPBridgeViewController()/rootViewController = LGRootViewController()/' "$SD"
+  grep -q 'rootViewController = LGRootViewController()' "$SD" || { echo "SceneDelegate patch failed"; exit 1; }
+  echo "SceneDelegate now uses:"; grep -n 'rootViewController' "$SD" || true
 
   # 3) make sure the Xcode target compiles the new file
   gem list -i xcodeproj >/dev/null 2>&1 || sudo gem install xcodeproj --no-document
