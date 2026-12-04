@@ -28,6 +28,10 @@
   --line-light: #E5E5EA;
   --accent: #1D1D1F;
   --accent-hover: #333333;
+  /* soft-accent palette tokens (overridden by src/shell/nav-shell.css when a pale accent is chosen) */
+  --accent-ink: #FFFFFF;                 /* text ON an accent background */
+  --accent-text: var(--accent);          /* accent-coloured text on normal surfaces */
+  --accent-tint: color-mix(in srgb, var(--accent) 14%, transparent);
   --green: #1D1D1F;
   --red: #555555;
   --orange: #666666;
@@ -131,7 +135,7 @@ textarea { resize: vertical; }
   user-select: none;
 }
 .capsule-item:hover { background: var(--bg-card-hover); color: var(--ink); }
-.capsule-item.active { background: var(--accent); color: #FFFFFF; }
+.capsule-item.active { background: var(--accent); color: var(--accent-ink); }
 .capsule-item .icon { font-size: 16px; width: 20px; text-align: center; }
 .sidebar-nav-wrap { display: flex; flex-direction: column; gap: 8px; }
 .sidebar-divider { height: 1px; background: var(--line); margin: -4px 8px 0; opacity: 0.75; flex-shrink: 0; }
@@ -252,12 +256,12 @@ textarea { resize: vertical; }
 }
 .apple-btn:hover { background: var(--bg-card-hover); border-color: var(--ink-faint); }
 .apple-btn:active { transform: scale(0.97); }
-.apple-btn.primary { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }
-.apple-btn.primary:hover { background: var(--accent-hover); color: #FFFFFF; }
+.apple-btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.apple-btn.primary:hover { background: var(--accent-hover); color: var(--accent-ink); }
 .apple-btn.danger { color: #1D1D1F; border-color: rgba(0,0,0,0.1); }
 .apple-btn.danger:hover { background: rgba(0,0,0,0.03); }
 .apple-btn.small { padding: 5px 10px; font-size: 11px; }
-.apple-btn.active { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }
+.apple-btn.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 /* Icon sizing inside Apple buttons — unsized SVGs (rcSvg) inflate button height on phone/iPad.
    Lock icon size so icon buttons stay the same height as text buttons. */
 .apple-btn > svg,
@@ -447,7 +451,7 @@ textarea { resize: vertical; }
   transition: all 0.12s ease;
 }
 .pill:hover { background: var(--bg-card-hover); color: var(--ink); }
-.pill.active { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }
+.pill.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .pill .pill-act { opacity: 0.5; font-size: 10px; padding: 0 3px; border-radius: 4px; }
 .pill .pill-act:hover { opacity: 1; }
 .pill.add { background: transparent; border: 1px dashed var(--ink-faint); color: var(--ink-tertiary); }
@@ -471,7 +475,7 @@ textarea { resize: vertical; }
   cursor: pointer;
   transition: all 0.12s ease;
 }
-.quiz-tab.active { background: var(--accent); color: #FFFFFF; }
+.quiz-tab.active { background: var(--accent); color: var(--accent-ink); }
 .quiz-tab:hover:not(.active) { color: var(--ink); }
 
 .quizset-bar {
@@ -546,7 +550,7 @@ textarea { resize: vertical; }
 }
 .q-actions button:hover { background: var(--bg-card-hover); }
 .q-actions button:active { transform: scale(0.97); }
-.q-actions button.primary { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }
+.q-actions button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .q-actions button.primary:hover { background: var(--accent-hover); }
 .q-explain {
   margin-top: 10px;
@@ -575,7 +579,7 @@ textarea { resize: vertical; }
   transform: translateX(-50%);
   z-index: 9999;
   background: var(--accent);
-  color: #FFFFFF;
+  color: var(--accent-ink);
   padding: 14px 20px;
   border-radius: var(--radius-lg);
   box-shadow: 0 8px 32px rgba(0,0,0,0.18);
@@ -599,9 +603,12 @@ textarea { resize: vertical; }
   transition: all 0.12s ease;
   white-space: nowrap;
 }
-.backup-reminder-banner .btn-export { background: #FFFFFF; color: var(--accent); }
+.backup-reminder-banner .btn-export { background: #FFFFFF; color: var(--accent-text); }
 .backup-reminder-banner .btn-later { background: rgba(255,255,255,0.15); color: #FFFFFF; border: 1px solid rgba(255,255,255,0.25); }
+/* follow the banner's own text colour so they stay readable on a pale accent too */
+.backup-reminder-banner .btn-later { background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; border: 1px solid color-mix(in srgb, currentColor 26%, transparent); }
 .backup-reminder-banner .btn-dismiss { background: transparent; color: rgba(255,255,255,0.7); border: 1px solid rgba(255,255,255,0.2); }
+.backup-reminder-banner .btn-dismiss { background: transparent; color: color-mix(in srgb, currentColor 72%, transparent); border: 1px solid color-mix(in srgb, currentColor 22%, transparent); }
 @keyframes backupReminderIn { from { transform: translateX(-50%) translateY(80px); opacity: 0; } to { transform: translateX(-50%) translateY(0); opacity: 1; } }
 
 /* ============================================================
@@ -1004,7 +1011,7 @@ textarea { resize: vertical; }
 .memory-status-pill { display:inline-flex; align-items:center; height:22px; padding:0 9px; border-radius:999px; font-size:10px; font-weight:800; border:1px solid var(--line); background:var(--bg-card); color:var(--ink-secondary); }
 .memory-status-pill.new { color:var(--ink); background:rgba(162,132,94,0.15); border-color:rgba(162,132,94,0.35); }
 .memory-status-pill.learning { color:var(--ink); background:rgba(0,0,0,0.04); }
-.memory-status-pill.known { color:var(--bg); background:var(--accent); border-color:var(--accent); }
+.memory-status-pill.known { color:var(--accent-ink); background:var(--accent); border-color:var(--accent); }
 .qs-float-menu { position:fixed;z-index:8000;background:rgba(29,29,31,0.94);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);border:1px solid rgba(255,255,255,0.12);border-radius:14px;padding:5px 8px;display:flex;gap:3px;flex-wrap:nowrap;box-shadow:0 10px 30px rgba(0,0,0,0.26);animation:floatMenuIn 0.16s cubic-bezier(0.25,1,0.5,1);pointer-events:all;max-width:calc(100vw - 16px);width:auto;box-sizing:border-box; }
 @keyframes floatMenuIn { from{opacity:0;transform:scale(0.92) translateY(4px)}to{opacity:1;transform:scale(1) translateY(0)} }
 .qs-float-btn { background:transparent;border:1px solid rgba(255,255,255,0.16);color:#fff;border-radius:10px;padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background 0.14s ease,border-color 0.14s ease,transform 0.14s ease;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif; }
@@ -1116,7 +1123,7 @@ textarea { resize: vertical; }
   cursor: pointer;
   transition: all 0.12s ease;
 }
-.res-tab-btn.active { background: var(--accent); color: #FFFFFF; }
+.res-tab-btn.active { background: var(--accent); color: var(--accent-ink); }
 .res-tab-btn:hover:not(.active) { color: var(--ink-secondary); }
 
 .resource-grid {
@@ -1493,7 +1500,7 @@ body.resource-dragging .resource-grid.resource-list-compact .res-card:hover {
   transition: all 0.12s ease;
 }
 .ex-check.checked { background: var(--accent); border-color: var(--accent); }
-.ex-check svg { width: 11px; height: 11px; color: #1D1D1F; opacity: 0; }
+.ex-check svg { width: 11px; height: 11px; color: var(--accent-ink); opacity: 0; }
 .ex-check.checked svg { opacity: 1; }
 .ex-body { flex: 1; min-width: 0; }
 .ex-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -1829,7 +1836,7 @@ body.resource-dragging .resource-grid.resource-list-compact .res-card:hover {
 .roadmap-status { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: var(--radius-pill); font-size: 10px; font-weight: 800; letter-spacing: 0.01em; border: 1px solid var(--line); background: var(--bg-card); color: var(--ink-secondary); }
 .roadmap-status.not_started { color: var(--ink-tertiary); }
 .roadmap-status.in_progress { color: var(--ink); background: rgba(0,0,0,0.04); }
-.roadmap-status.completed { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.roadmap-status.completed { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
 .roadmap-notes { margin-top: 8px; font-size: 12px; color: var(--ink-secondary); line-height: 1.55; }
 .roadmap-plan-progress { margin-top:10px; display:grid; grid-template-columns:1fr auto; gap:8px; align-items:center; }
 .roadmap-plan-progress small { font-size:10px; color:var(--ink-tertiary); font-weight:700; }
@@ -2062,7 +2069,7 @@ body.resource-dragging .resource-grid.resource-list-compact .res-card:hover {
   font-weight:700;
   color:var(--ink-secondary);
 }
-.milestone-panel-badge { width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:var(--accent); color:var(--bg); font-size:12px; font-weight:900; flex:0 0 auto; }
+.milestone-panel-badge { width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:var(--accent); color:var(--accent-ink); font-size:12px; font-weight:900; flex:0 0 auto; }
 .unlock-progress { height:6px; border-radius:999px; background:var(--bg-card-hover); overflow:hidden; margin-top:12px; }
 .unlock-progress-fill { height:100%; border-radius:999px; background:var(--accent); transition:width .3s ease; }
 .module-content-stack { display:flex; flex-direction:column; gap:0; }
@@ -2125,7 +2132,7 @@ body.resource-dragging .resource-grid.resource-list-compact .res-card:hover {
   cursor: pointer;
   transition: all 0.12s ease;
 }
-.suggest-tab.active { background: var(--accent); color: #FFFFFF; }
+.suggest-tab.active { background: var(--accent); color: var(--accent-ink); }
 
 .notes-editor {
   min-height: 200px;
@@ -3445,7 +3452,7 @@ img, svg, video, canvas, iframe, table, pre, code {
   transition: background 0.15s ease, color 0.15s ease;
 }
 .wk-task-chevron:hover { color: var(--ink); background: var(--bg-card-hover); }
-.wk-task-chevron:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wk-task-chevron:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .wk-task-chevron svg {
   width: 15px;
   height: 15px;
@@ -3571,7 +3578,7 @@ img, svg, video, canvas, iframe, table, pre, code {
   border-color: rgba(0,0,0,0.10);
 }
 .home-quote-badge.done {
-  color: #FFFFFF;
+  color: var(--accent-ink);
   background: var(--accent);
   border-color: var(--accent);
 }
@@ -3624,7 +3631,7 @@ img, svg, video, canvas, iframe, table, pre, code {
 .home-quote-pin.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #FFFFFF;
+  color: var(--accent-ink);
 }
 .home-quote-delete {
   opacity: 0;
@@ -3875,7 +3882,7 @@ img, svg, video, canvas, iframe, table, pre, code {
   display: inline-flex; align-items: center; height: 20px; padding: 0 8px;
   border-radius: 999px; font-size: 10px; font-weight: 700; border: 1px solid var(--line);
 }
-.tj-video-pill.posted { background: var(--accent); color: #fff; border-color: var(--accent); }
+.tj-video-pill.posted { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .tj-video-pill.not-posted { background: var(--bg-elev); color: var(--ink-tertiary); }
 
 @media (max-width: 640px) {
@@ -3974,13 +3981,13 @@ img, svg, video, canvas, iframe, table, pre, code {
 }
 .rc-chip:hover { background: var(--bg-card-hover); color: var(--ink); }
 .rc-chip:active { transform: scale(.96); }
-.rc-chip.active { background: var(--accent); color: #FFF; border-color: var(--accent); }
+.rc-chip.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .rc-chip-divider { width: 1px; height: 18px; background: var(--line); margin: 0 3px; }
 
 /* Tag filter pill (shows active tag filter with × clear) */
 .rc-tag-filter-pill {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px;
-  border-radius: var(--radius-pill); background: var(--accent); color: var(--bg-card);
+  border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-ink);
   font-size: 12px; font-weight: 600; white-space: nowrap; line-height: 1;
 }
 .rc-tag-filter-x { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; cursor: pointer; opacity: .7; transition: opacity .15s ease; }
@@ -4013,7 +4020,7 @@ img, svg, video, canvas, iframe, table, pre, code {
 /* Active segment = solid black with white text */
 .rc-segctrl button.active {
   background: var(--accent) !important;
-  color: #FFFFFF !important;
+  color: var(--accent-ink) !important;
   box-shadow: none !important;
 }
 /* When an active button is the one being clicked/tapped, show no ring, no halo */
@@ -4058,7 +4065,7 @@ img, svg, video, canvas, iframe, table, pre, code {
   background: transparent; border: none; cursor: pointer; transition: color .1s ease; font-size: 16px; font-weight: 700; color: var(--ink-secondary);
 }
 .rc-page-btn:hover { background: transparent; color: var(--ink); }
-.rc-page-btn:active { background: var(--accent); color: #FFF; }
+.rc-page-btn:active { background: var(--accent); color: var(--accent-ink); }
 .rc-page-val { min-width: 56px; text-align: center; font-size: 12px; font-weight: 700; padding: 0 4px; background: transparent; }
 
 /* Expandable sub-tasks in table */
@@ -4069,7 +4076,8 @@ img, svg, video, canvas, iframe, table, pre, code {
 .rc-sub-inline { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .rc-sub-inline .rc-sub-check-sm { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--ink-faint); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
 .rc-sub-inline .rc-sub-check-sm.checked { background: var(--accent); border-color: var(--accent); }
-.rc-sub-inline .rc-sub-check-sm svg { width: 10px; height: 10px; color: #FFF; }
+.rc-sub-inline .rc-sub-check-sm svg { width: 10px; height: 10px; color: var(--accent-ink); opacity: 0; }
+.rc-sub-inline .rc-sub-check-sm.checked svg, .rc-table .rc-sub-check-sm.checked svg { opacity: 1; }
 .rc-sub-inline .rc-mini-prog { max-width: 60px; }
 
 /* ===== Carrier tag (纸质 / 电子版) ===== */
@@ -4102,15 +4110,15 @@ img, svg, video, canvas, iframe, table, pre, code {
   display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: all .2s cubic-bezier(0.25,1,0.5,1); }
 .rc-table .rc-sub-check-sm:hover { border-color: var(--ink-secondary); }
 .rc-table .rc-sub-check-sm.checked { background: var(--accent); border-color: var(--accent); }
-.rc-table .rc-sub-check-sm svg { width: 10px; height: 10px; color: #FFF; }
+.rc-table .rc-sub-check-sm svg { width: 10px; height: 10px; color: var(--accent-ink); opacity: 0; }
 
 /* ===== Clickable page value (inline edit) ===== */
 .rc-page-ctrl { display: inline-flex; align-items: center; gap: 0; border: none; border-radius: 0; overflow: hidden; }
 .rc-page-val { min-width: 50px; text-align: center; font-size: 12px; font-weight: 700; padding: 0 4px; background: transparent;
   cursor: text; transition: color .12s ease; border-left: none; border-right: none; }
 .rc-page-val:hover { background: transparent; color: var(--ink); }
-.rc-page-val.editing { background: transparent; color: var(--accent); }
-.rc-page-input { width: 46px; text-align: center; font-size: 12px; font-weight: 700; border: none; outline: none; padding: 0; background: transparent; color: var(--accent); }
+.rc-page-val.editing { background: transparent; color: var(--accent-text); }
+.rc-page-input { width: 46px; text-align: center; font-size: 12px; font-weight: 700; border: none; outline: none; padding: 0; background: transparent; color: var(--accent-text); }
 .rc-page-quick { display: inline-flex; gap: 0; }
 .rc-page-quick .rc-page-btn { width: auto; min-width: 30px; padding: 0 6px; font-size: 11px; border-left: none; }
 
@@ -4121,7 +4129,7 @@ img, svg, video, canvas, iframe, table, pre, code {
   padding: 3px 9px; border-radius: var(--radius-pill); border: 1px dashed var(--line); background: transparent;
   cursor: pointer; transition: all .12s ease;
 }
-.rc-add-sub-btn:hover { color: var(--accent); border-color: var(--ink-faint); background: transparent; }
+.rc-add-sub-btn:hover { color: var(--accent-text); border-color: var(--ink-faint); background: transparent; }
 .rc-add-sub-btn:active { transform: scale(.96); }
 .rc-add-sub-btn svg { width: 12px; height: 12px; }
 
@@ -4335,7 +4343,7 @@ html.touch-device .rc-tags-chips-wrap { position: static; top: auto !important; 
 .rc-sub-check:hover { border-color: var(--accent); }
 .rc-sub-check.checked { background: var(--accent); border-color: var(--accent); }
 .rc-sub-check.checked svg { opacity: 1; }
-.rc-sub-check svg { width: 13px; height: 13px; color: #FFF; opacity: 0; }
+.rc-sub-check svg { width: 13px; height: 13px; color: var(--accent-ink); opacity: 0; }
 .rc-sub-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .rc-sub-text { font-size: 13px; font-weight: 500; line-height: 1.4; }
 .rc-sub-pages { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink-tertiary); margin-top: 2px; }
@@ -4558,8 +4566,8 @@ html.touch-device .rc-tags-chips-wrap { position: static; top: auto !important; 
 .sc-tree-status:active { transform: scale(0.94); }
 .sc-tree-status.not_started { color: var(--ink-tertiary); }
 .sc-tree-status.learning { color: var(--ink); background: rgba(0,0,0,0.04); }
-.sc-tree-status.completed { color: #fff; background: var(--accent); border-color: var(--accent); }
-.sc-tree-status.review { color: var(--accent); background: var(--accent-tint); border-color: var(--accent); }
+.sc-tree-status.completed { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+.sc-tree-status.review { color: var(--accent-text); background: var(--accent-tint); border-color: var(--accent); }
 
 /* Action buttons (add sub, edit, delete) */
 .sc-tree-actions {
@@ -4593,7 +4601,7 @@ html.touch-device .rc-tags-chips-wrap { position: static; top: auto !important; 
   -webkit-tap-highlight-color: transparent;
   margin-left: auto;
 }
-.sc-tree-check svg { width: 10px; height: 10px; color: #FFF; opacity: 0; }
+.sc-tree-check svg { width: 10px; height: 10px; color: var(--accent-ink); opacity: 0; }
 .sc-tree-check.checked svg { opacity: 1; }
 .sc-tree-check:hover { border-color: var(--ink-tertiary); }
 
@@ -4894,14 +4902,14 @@ html.touch-device .rc-tags-chips-wrap { position: static; top: auto !important; 
   border: none; border-radius: 0;
   background: transparent; padding: 0; outline: none; color: var(--ink);
 }
-.sc-sub-total-edit:focus { color: var(--accent); }
+.sc-sub-total-edit:focus { color: var(--accent-text); }
 .sc-sub-action {
   width: 22px; height: 22px; display: flex; align-items: center; justify-content: center;
   border-radius: 6px; font-size: 11px; color: var(--ink-tertiary);
   background: transparent; cursor: pointer; flex-shrink: 0;
   transition: background 0.1s ease, color 0.1s ease;
 }
-.sc-sub-action:hover { background: var(--bg-elev); color: var(--accent); }
+.sc-sub-action:hover { background: var(--bg-elev); color: var(--accent-text); }
 .sc-sub-action.danger:hover { background: var(--rc-red-tint); color: var(--rc-red); }
 
 /* "＋ 添加子任务" — Notion-style ghost prompt */
@@ -5127,7 +5135,7 @@ html.touch-device .rc-tags-chips-wrap { position: static; top: auto !important; 
   border-top: 1px solid var(--line-light);
   font-size: 13px; font-weight: 700; color: var(--ink);
 }
-.rc-exam-total-val { color: var(--accent); }
+.rc-exam-total-val { color: var(--accent-text); }
 .rc-exam-notes-wrap { margin-top: 16px; }
 .rc-exam-notes-label { display: block; font-size: 12px; font-weight: 700; color: var(--ink-secondary); margin-bottom: 6px; }
 .rc-exam-notes {
@@ -5190,7 +5198,7 @@ html.touch-device .rc-tags-chips-wrap { position: static; top: auto !important; 
   font-size: 15px; font-weight: 700;
 }
 .rc-exam-display-total span:nth-child(2),
-.rc-exam-display-total span:nth-child(3) { color: var(--accent); }
+.rc-exam-display-total span:nth-child(3) { color: var(--accent-text); }
 .rc-exam-display-notes { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line-light); }
 .rc-exam-display-notes label { display: block; font-size: 12px; font-weight: 700; color: var(--ink-secondary); margin-bottom: 6px; }
 .rc-exam-display-notes p { font-size: 14px; line-height: 1.6; color: var(--ink); margin: 0; white-space: pre-wrap; }
@@ -5218,7 +5226,7 @@ html.touch-device .rc-tags-chips-wrap { position: static; top: auto !important; 
 .rc-subj-add-btn {
   font-size: 12px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-text);
   background: none;
   border: none;
   cursor: pointer;
@@ -5253,7 +5261,7 @@ html.touch-device .rc-tags-chips-wrap { position: static; top: auto !important; 
   color: var(--ink);
   cursor: pointer;
 }
-.rc-subj-mgmt-label:hover { color: var(--accent); }
+.rc-subj-mgmt-label:hover { color: var(--accent-text); }
 .rc-subj-mgmt-hint {
   font-size: 11px;
   color: var(--ink-faint);
@@ -5288,7 +5296,7 @@ html.touch-device .rc-tags-chips-wrap { position: static; top: auto !important; 
   background: transparent; transition: background 0.1s ease, color 0.1s ease;
   flex-shrink: 0; cursor: pointer;
 }
-.rc-subj-mgmt-edit-btn:hover { background: var(--bg-elev); color: var(--accent); }
+.rc-subj-mgmt-edit-btn:hover { background: var(--bg-elev); color: var(--accent-text); }
 
 @media (max-width: 600px) {
   .rc-subj-grid { grid-template-columns: 1fr; }
@@ -5594,7 +5602,7 @@ html.touch-device .rc-tags-chips-wrap { position: static; top: auto !important; 
     --bg-input:#2C2C2E; --bg-popover:#2C2C2E;
     --ink:#FFFFFF; --ink-secondary:#AEAEB2; --ink-tertiary:#8E8E93; --ink-faint:#48484A;
     --line:#38383A; --line-light:#2C2C2E;
-    --accent:#FFFFFF; --accent-hover:#E5E5EA;
+    --accent:#FFFFFF; --accent-hover:#E5E5EA; --accent-ink:#1C1C1E;
     --english:#FFFFFF; --english-tint:rgba(255,255,255,.06);
     --chinese:#D1D1D6; --chinese-tint:rgba(255,255,255,.04);
     --politic:#8E8E93; --politic-tint:rgba(255,255,255,.03);
@@ -5615,7 +5623,7 @@ html.touch-device .rc-tags-chips-wrap { position: static; top: auto !important; 
       inset 0 0 0 1px rgba(255,255,255,.05);
   }
 
-  /* accent is white in dark mode -> flip light-on-accent text to dark */
+  /* accent is white in dark mode -> ink on accent is dark (--accent-ink also follows a pale accent) */
   .capsule-item.active,
   .apple-btn.primary, .apple-btn.active,
   .apple-btn.primary:hover,
@@ -5626,13 +5634,13 @@ html.touch-device .rc-tags-chips-wrap { position: static; top: auto !important; 
   .q-actions button.primary,
   .rc-chip.active,
   .sc-tree-status.completed,
-  #miniDialogOk{ color:#1C1C1E; }
+  #miniDialogOk{ color:var(--accent-ink); }
 
   /* white checkmarks on now-white accent -> dark checkmark */
   .rc-sub-check svg,
   .rc-sub-inline .rc-sub-check-sm svg,
   .rc-table .rc-sub-check-sm svg,
-  .sc-tree-check svg{ color:#1C1C1E; }
+  .sc-tree-check svg{ color:var(--accent-ink); }
 
   /* hardcoded near-black text that would vanish on dark surfaces */
   .q-status.ok,
@@ -5664,7 +5672,7 @@ html[data-theme="dark"]{
   --bg-input:#2C2C2E; --bg-popover:#2C2C2E;
   --ink:#FFFFFF; --ink-secondary:#AEAEB2; --ink-tertiary:#8E8E93; --ink-faint:#48484A;
   --line:#38383A; --line-light:#2C2C2E;
-  --accent:#FFFFFF; --accent-hover:#E5E5EA;
+  --accent:#FFFFFF; --accent-hover:#E5E5EA; --accent-ink:#1C1C1E;
   --english:#FFFFFF; --english-tint:rgba(255,255,255,.06);
   --chinese:#D1D1D6; --chinese-tint:rgba(255,255,255,.04);
   --politic:#8E8E93; --politic-tint:rgba(255,255,255,.03);
@@ -5683,11 +5691,11 @@ html[data-theme="dark"] .suggest-tab.active,
 html[data-theme="dark"] .q-actions button.primary,
 html[data-theme="dark"] .rc-chip.active,
 html[data-theme="dark"] .sc-tree-status.completed,
-html[data-theme="dark"] #miniDialogOk{ color:#1C1C1E; }
+html[data-theme="dark"] #miniDialogOk{ color:var(--accent-ink); }
 html[data-theme="dark"] .rc-sub-check svg,
 html[data-theme="dark"] .rc-sub-inline .rc-sub-check-sm svg,
 html[data-theme="dark"] .rc-table .rc-sub-check-sm svg,
-html[data-theme="dark"] .sc-tree-check svg{ color:#1C1C1E; }
+html[data-theme="dark"] .sc-tree-check svg{ color:var(--accent-ink); }
 html[data-theme="dark"] .q-status.ok,
 html[data-theme="dark"] .ex-tool-btn.pin.active,
 html[data-theme="dark"] .link-card .link-fav.active,
@@ -5712,7 +5720,7 @@ html[data-theme="light"]{
   --bg-input:#FFFFFF; --bg-popover:#FFFFFF;
   --ink:#1D1D1F; --ink-secondary:#6E6E73; --ink-tertiary:#8E8E93; --ink-faint:#D1D1D6;
   --line:#D2D2D7; --line-light:#E5E5EA;
-  --accent:#1D1D1F; --accent-hover:#333333;
+  --accent:#1D1D1F; --accent-hover:#333333; --accent-ink:#FFFFFF;
   --english:#1D1D1F; --english-tint:rgba(0,0,0,0.04);
   --chinese:#444444; --chinese-tint:rgba(0,0,0,0.03);
   --politic:#888888; --politic-tint:rgba(0,0,0,0.03);
@@ -5731,9 +5739,9 @@ html[data-theme="light"] .suggest-tab.active,
 html[data-theme="light"] .q-actions button.primary,
 html[data-theme="light"] .rc-chip.active,
 html[data-theme="light"] .sc-tree-status.completed,
-html[data-theme="light"] #miniDialogOk{ color:#FFFFFF; }
+html[data-theme="light"] #miniDialogOk{ color:var(--accent-ink); }
 html[data-theme="light"] .rc-sub-check.checked svg,
-html[data-theme="light"] .sc-tree-check svg{ color:#FFF; }
+html[data-theme="light"] .sc-tree-check svg{ color:var(--accent-ink); }
 html[data-theme="light"] ::selection{ background: rgba(0,0,0,0.1); }
 html[data-theme="light"] ::-webkit-scrollbar-thumb{ background:#CCC; }
 </style>
@@ -8449,7 +8457,7 @@ function renderDonutChart(percentage, title, labelCompleted, labelIncomplete, co
       <div style="position:relative; width:100%; max-width:150px; aspect-ratio:1; flex-shrink:0;">
         <svg width="100%" height="100%" viewBox="0 0 150 150" preserveAspectRatio="xMidYMid meet" style="display:block;">
           <circle cx="75" cy="75" r="${radius}" fill="transparent" stroke="var(--bg-elev)" stroke-width="30" />
-          <circle cx="75" cy="75" r="${radius}" fill="transparent" stroke="var(--accent)" stroke-width="30"
+          <circle cx="75" cy="75" r="${radius}" fill="transparent" stroke="var(--accent-text)" stroke-width="30"
             stroke-dasharray="${circumference}"
             stroke-dashoffset="${offset}"
             stroke-linecap="round"
@@ -9977,7 +9985,7 @@ function renderQuestionCard(q, num, qType) {
     const parts = normalised.split(/(⏤⏤⏤⏤)/g);
     return parts.map(part => {
       if (part === '⏤⏤⏤⏤') {
-        return `<span class="q-word-token" style="display:inline-block;min-width:70px;border-bottom:3px solid var(--accent);margin:0 3px;padding:0 6px;color:var(--accent);font-weight:700;letter-spacing:2px;text-align:center;">&nbsp;&nbsp;&nbsp;&nbsp;</span>`;
+        return `<span class="q-word-token" style="display:inline-block;min-width:70px;border-bottom:3px solid var(--accent);margin:0 3px;padding:0 6px;color:var(--accent-text);font-weight:700;letter-spacing:2px;text-align:center;">&nbsp;&nbsp;&nbsp;&nbsp;</span>`;
       }
       // 正常分词逻辑
       return String(part).split(/([^\s\p{P}]+)/u).map(subpart => {
@@ -11111,7 +11119,7 @@ function renderWordBookReviewCard() {
   const cardStyle = isHl ? 'background:rgba(162,132,94,0.10);border:1px solid #A2845E;' : 'background:var(--bg-elev);border:1px solid var(--line);';
 
   const headerBar = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;border-bottom:1px solid var(--line);padding-bottom:10px;">
-    <span style="font-size:13px;font-weight:600;color:var(--accent);">${t('rv.reviewProgress')}: ${idx + 1} / ${total}</span>
+    <span style="font-size:13px;font-weight:600;color:var(--accent-text);">${t('rv.reviewProgress')}: ${idx + 1} / ${total}</span>
     <div style="display:flex;gap:8px;align-items:center;">
       <button class="apple-btn small" onclick="wbkReviewSession.queue.sort(()=>Math.random()-0.5); wbkReviewSession.index=0; wbkReviewSession.showMeaning=false; renderWordBookReviewCard();">${t('rv.shuffle')}</button>
       <button class="apple-btn small" onclick="openQuizWordBook()">${t('rv.exitReview')}</button>
@@ -11488,7 +11496,7 @@ function renderSrsCard() {
         <button class="apple-btn" style="background:rgba(255,69,58,0.1);color:var(--red)" onclick="srsGradeCurrent('again')">${t('rv.again')}</button>
         <button class="apple-btn" style="background:rgba(255,159,10,0.1);color:var(--orange)" onclick="srsGradeCurrent('hard')">${t('rv.hard')}</button>
         <button class="apple-btn" style="background:rgba(48,209,88,0.1);color:var(--green)" onclick="srsGradeCurrent('good')">${t('rv.good')}</button>
-        <button class="apple-btn" style="background:rgba(10,132,255,0.1);color:var(--accent)" onclick="srsGradeCurrent('easy')">${t('rv.easy')}</button>
+        <button class="apple-btn" style="background:rgba(10,132,255,0.1);color:var(--accent-text)" onclick="srsGradeCurrent('easy')">${t('rv.easy')}</button>
       </div>`;
 
   openGenericSheet(`${t('rv.review')} · ${isVocab?t('rv.wordBook'):t('rv.synonyms')}`,`
@@ -13640,7 +13648,7 @@ function openRoadmapAIImportModal() {
     <div style="margin-bottom:16px;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
         <span style="font-size:12px;font-weight:600;color:var(--ink-secondary);letter-spacing:0.04em;text-transform:uppercase;">AI Prompt</span>
-        <button id="roadmapCopyPromptBtn" onclick="_copyRoadmapPrompt()" style="font-size:12px;font-weight:500;padding:5px 14px;border-radius:8px;border:1px solid var(--separator);background:var(--surface);color:var(--accent);cursor:pointer;display:flex;align-items:center;gap:5px;">⎘ Copy Prompt</button>
+        <button id="roadmapCopyPromptBtn" onclick="_copyRoadmapPrompt()" style="font-size:12px;font-weight:500;padding:5px 14px;border-radius:8px;border:1px solid var(--separator);background:var(--surface);color:var(--accent-text);cursor:pointer;display:flex;align-items:center;gap:5px;">⎘ Copy Prompt</button>
       </div>
       <div style="background:var(--surface-2,#f5f5f7);border:1px solid var(--separator);border-radius:10px;padding:12px 14px;font-family:monospace;font-size:11.5px;color:var(--ink-secondary);line-height:1.65;max-height:180px;overflow-y:auto;white-space:pre-wrap;word-break:break-word;">${_ROADMAP_AI_PROMPT.replace(/</g,'&lt;').replace(/>/g,'&gt;')}</div>
       <div style="margin-top:8px;font-size:12px;color:var(--ink-tertiary,#999);line-height:1.5;">Copy → Paste into ChatGPT or Claude → Paste the returned JSON below → Import</div>
@@ -15494,8 +15502,8 @@ function openPreviousWeekReview() {
     const cur = Number(task.current || 0), tgt = Number(task.target || 1);
     const check = isDone
       ? '<span style="width:18px;flex-shrink:0;"></span>'
-      : `<input type="checkbox" data-snap-idx="${i}" checked style="margin-top:3px;accent-color:var(--accent);flex-shrink:0;">`;
-    const carryTag = isDone ? '' : `<span style="font-size:11px;font-weight:700;color:var(--accent);white-space:nowrap;">${t('wp.carryToWeek')}</span>`;
+      : `<input type="checkbox" data-snap-idx="${i}" checked style="margin-top:3px;accent-color:var(--accent-text);flex-shrink:0;">`;
+    const carryTag = isDone ? '' : `<span style="font-size:11px;font-weight:700;color:var(--accent-text);white-space:nowrap;">${t('wp.carryToWeek')}</span>`;
     return `<label style="display:flex;gap:10px;align-items:flex-start;padding:11px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--bg-card);${isDone ? 'opacity:0.55;' : ''}">
       ${check}
       <div style="flex:1;min-width:0;">
@@ -17108,7 +17116,7 @@ function renderCurrentPlan(completedCount, totalTasks, completionRate, estimated
           <div style="font-size: 11px; font-weight:700; color:var(--ink-tertiary); text-transform:uppercase;">${t('wp.currentStage')}</div>
           <div style="font-size: 14px; font-weight:800; color:var(--ink);">${esc(currentStage.title)}</div>
           <div style="font-size: 11px; font-weight:700; color:var(--ink-tertiary); text-transform:uppercase; margin-top:8px;">${t('wp.suggestedFocus')}</div>
-          <div style="font-size: 13px; font-weight:600; color:var(--accent);">${suggestedFocus}</div>
+          <div style="font-size: 13px; font-weight:600; color:var(--accent-text);">${suggestedFocus}</div>
         </div>
       </div>
       <div class="roadmap-card">
@@ -17196,7 +17204,7 @@ function renderWeeklyTaskCard(task, idx) {
         ${weekRange ? `<div style="font-size:11px;color:var(--ink-tertiary);margin-top:2px;">${weekRange}</div>` : ''}
         <div style="margin-top: 10px;">
           <div style="display:flex;justify-content:flex-end;align-items:center;margin-bottom:4px;">
-            <span style="font-size:11px;font-weight:500;color:${isDone ? 'var(--accent)' : 'var(--ink-secondary)'};">${displayProgress}%</span>
+            <span style="font-size:11px;font-weight:500;color:${isDone ? 'var(--accent-text)' : 'var(--ink-secondary)'};">${displayProgress}%</span>
           </div>
           <div class="progress-bar" style="height:6px;"><div class="progress-fill" style="width: ${displayProgress}%; background: ${isDone ? 'var(--accent)' : 'var(--ink)'};"></div></div>
         </div>

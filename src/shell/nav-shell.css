@@ -150,8 +150,8 @@ body.lg-typing .lg-nav{ transform: translateY(calc(100% + 24px)); opacity: 0; }
   stroke-linecap: round; stroke-linejoin: round;
   transition: transform .25s cubic-bezier(.34,1.5,.5,1), color .2s ease;
 }
-.lg-tab[aria-current="page"]{ color: var(--accent); }
-.lg-tab[aria-current="page"] svg{ color: var(--accent); }     /* selected: theme accent */
+.lg-tab[aria-current="page"]{ color: var(--accent-text); }
+.lg-tab[aria-current="page"] svg{ color: var(--accent-text); }     /* selected: theme accent (readable shade in light mode) */
 .lg-tab:active svg{ transform: scale(.88); }
 
 /* Tablet / desktop: sit centred over the content column, not under the sidebar */
@@ -160,26 +160,34 @@ body.lg-typing .lg-nav{ transform: translateY(calc(100% + 24px)); opacity: 0; }
 }
 
 /* ==========================================================================
-   Secondary switcher (Practice / Planner / Study subjects) — glass chip row
+   Secondary switcher (Practice / Planner / Study subjects) — Liquid Glass chip row
+   Same material as the system tab bar: strongly blurred + saturated backdrop,
+   a bright specular rim on top, a soft glow underneath and a deep soft shadow.
+   The selected chip is a tinted glass capsule in the theme colour.
    ========================================================================== */
 .lg-subnav{
   position: sticky; top: 8px; z-index: 40;
-  display: flex; gap: 2px;
+  display: flex; gap: 3px;
   width: fit-content; max-width: 100%;
   margin: 0 0 14px;
-  padding: 4px;
+  padding: 5px;
   border-radius: 999px;
   overflow-x: auto; overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
-  background: var(--bg-card);
-  background: color-mix(in srgb, var(--bg-card) 70%, transparent);
-  -webkit-backdrop-filter: blur(22px) saturate(1.8);
-  backdrop-filter: blur(22px) saturate(1.8);
+  background: var(--bg-card);                                           /* fallback */
+  background:
+    linear-gradient(180deg, var(--glass-highlight-soft) 0%, transparent 42%, transparent 58%, var(--glass-highlight-soft) 100%),
+    color-mix(in srgb, var(--bg-card) 58%, transparent);
+  -webkit-backdrop-filter: blur(30px) saturate(2) brightness(1.06);
+  backdrop-filter: blur(30px) saturate(2) brightness(1.06);
   box-shadow:
-    0 6px 20px rgba(0,0,0,.07),
-    inset 0 1px 0 rgba(255,255,255,.60),
-    inset 0 0 0 1px rgba(255,255,255,.28);
+    0 14px 40px rgba(0,0,0,.13),                 /* soft ambient shadow      */
+    0 2px 6px rgba(0,0,0,.07),                    /* contact shadow           */
+    0 0 0 .5px rgba(0,0,0,.05),                   /* hairline on white pages  */
+    inset 0 1px 0 var(--glass-highlight),          /* specular rim, top        */
+    inset 0 -8px 18px var(--glass-highlight-soft), /* glow, bottom             */
+    inset 0 0 0 1px var(--glass-edge);             /* glass edge               */
 }
 .lg-subnav::-webkit-scrollbar{ display: none; }
 .lg-chip{
@@ -190,13 +198,21 @@ body.lg-typing .lg-nav{ transform: translateY(calc(100% + 24px)); opacity: 0; }
   color: var(--ink-secondary);
   font-size: 13px; font-weight: 600; white-space: nowrap;
   -webkit-tap-highlight-color: transparent;
-  transition: background .2s ease, color .2s ease;
+  transition: background .2s ease, color .2s ease, box-shadow .2s ease;
 }
+.lg-chip:active{ background: rgba(120,120,128,.12); }
+.lg-chip:active{ background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .lg-chip[aria-selected="true"]{
-  background: color-mix(in srgb, var(--accent) 13%, transparent);
-  color: var(--accent); font-weight: 700;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  box-shadow: 0 3px 10px rgba(0,0,0,.14);                                      /* fallback */
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    inset 0 -6px 14px var(--glass-highlight-soft),
+    0 3px 10px color-mix(in srgb, var(--accent) 38%, transparent);
 }
-.lg-chip .lg-dot{ width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.lg-chip .lg-dot{ width: 8px; height: 8px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); }
 
 @media (prefers-reduced-motion: reduce){
   .lg-nav, .lg-lens, .lg-tab svg, html .app .sidebar{ transition: none !important; }
@@ -207,37 +223,55 @@ body.lg-typing .lg-nav{ transform: translateY(calc(100% + 24px)); opacity: 0; }
    Accent colour palette  (drives the EXISTING --accent / --accent-hover tokens)
    html[data-accent] is set by an inline boot script (no flash) and lgSetAccent().
    No attribute = the app's original black/white accent, untouched.
-   Light variants keep >= 4.5:1 with white text; dark variants keep >= 4.5:1 with
-   the app's existing dark-mode label colour (#1C1C1E).
+
+   Soft palette: ten pale "mist" colours, identical in light and dark mode.
+   Because they are light:
+     --accent-ink  = text that sits ON an accent background (dark for the soft
+                     colours; white / dark for the default black / white accent)
+     --accent-text = accent-coloured TEXT on normal surfaces (a deeper shade of
+                     the same hue, >= 4.5:1 on white; the pale colour itself on
+                     dark surfaces)
+     --accent-tint = a faint wash of the accent for subtle backgrounds
    ========================================================================== */
 :root{
-  --ac-blue:#0A66D8;   --ac-blue-h:#0852B0;
-  --ac-purple:#7A3FD6; --ac-purple-h:#6230B3;
-  --ac-pink:#D6336C;   --ac-pink-h:#B02456;
-  --ac-green:#17803F;  --ac-green-h:#106A32;
-  --ac-brown:#8B5E3C;  --ac-brown-h:#704B2F;
+  --accent-ink: #FFFFFF;
+  --accent-text: var(--accent);
+  --accent-tint: color-mix(in srgb, var(--accent) 14%, transparent);
+
+  --ac-lavender:#D8C8D8;    --ac-lavender-h:#CEBBCE;    --ac-lavender-t:#6A446A;
+  --ac-rose:#D9BFC0;         --ac-rose-h:#D0B1B2;         --ac-rose-t:#6D4142;
+  --ac-sage:#C7D3CA;         --ac-sage-h:#BAC9BE;         --ac-sage-t:#446A4D;
+  --ac-haze-blue:#C5D2DC;    --ac-haze-blue-h:#B7C7D3;    --ac-haze-blue-t:#41596C;
+  --ac-oat:#E5D4C1;          --ac-oat-h:#DEC9B1;          --ac-oat-t:#7A5933;
+  --ac-apricot:#E5D5C9;      --ac-apricot-h:#DEC9BA;      --ac-apricot-t:#755238;
+  --ac-olive:#D8D5C5;        --ac-olive-h:#CFCBB7;        --ac-olive-t:#6A6444;
+  --ac-cashmere:#D8CFC5;     --ac-cashmere-h:#CFC4B7;     --ac-cashmere-t:#6A5844;
+  --ac-cream:#E9DFC3;        --ac-cream-h:#E3D6B2;        --ac-cream-t:#7F6A2F;
+  --ac-haze-purple:#CFC9DC;  --ac-haze-purple-h:#C3BBD3;  --ac-haze-purple-t:#50446A;
 }
-html[data-theme="dark"]{
-  --ac-blue:#5AA9FF;   --ac-blue-h:#82BDFF;
-  --ac-purple:#B58CFF; --ac-purple-h:#CBAAFF;
-  --ac-pink:#FF7AA8;   --ac-pink-h:#FF9DC0;
-  --ac-green:#4ADE80;  --ac-green-h:#7AE8A1;
-  --ac-brown:#D2A679;  --ac-brown-h:#E0BC96;
-}
+/* default accent: black in light mode (white ink), white in dark mode (dark ink) */
+html[data-theme="dark"]{ --accent-ink:#1C1C1E; --accent-text:var(--accent); }
 @media (prefers-color-scheme: dark){
-  html:not([data-theme="light"]){
-    --ac-blue:#5AA9FF;   --ac-blue-h:#82BDFF;
-    --ac-purple:#B58CFF; --ac-purple-h:#CBAAFF;
-    --ac-pink:#FF7AA8;   --ac-pink-h:#FF9DC0;
-    --ac-green:#4ADE80;  --ac-green-h:#7AE8A1;
-    --ac-brown:#D2A679;  --ac-brown-h:#E0BC96;
-  }
+  html:not([data-theme="light"]){ --accent-ink:#1C1C1E; --accent-text:var(--accent); }
 }
-html[data-accent="blue"]  { --accent: var(--ac-blue);   --accent-hover: var(--ac-blue-h); }
-html[data-accent="purple"]{ --accent: var(--ac-purple); --accent-hover: var(--ac-purple-h); }
-html[data-accent="pink"]  { --accent: var(--ac-pink);   --accent-hover: var(--ac-pink-h); }
-html[data-accent="green"] { --accent: var(--ac-green);  --accent-hover: var(--ac-green-h); }
-html[data-accent="brown"] { --accent: var(--ac-brown);  --accent-hover: var(--ac-brown-h); }
+html[data-theme="light"]{ --accent-ink:#FFFFFF; --accent-text:var(--accent); }
+
+/* soft accents: dark ink on the pale background, deeper shade for text */
+html[data-accent="lavender"]   { --accent:var(--ac-lavender);    --accent-hover:var(--ac-lavender-h);    --accent-ink:#1D1D1F; --accent-text:var(--ac-lavender-t); }
+html[data-accent="rose"]       { --accent:var(--ac-rose);        --accent-hover:var(--ac-rose-h);        --accent-ink:#1D1D1F; --accent-text:var(--ac-rose-t); }
+html[data-accent="sage"]       { --accent:var(--ac-sage);        --accent-hover:var(--ac-sage-h);        --accent-ink:#1D1D1F; --accent-text:var(--ac-sage-t); }
+html[data-accent="haze-blue"]  { --accent:var(--ac-haze-blue);   --accent-hover:var(--ac-haze-blue-h);   --accent-ink:#1D1D1F; --accent-text:var(--ac-haze-blue-t); }
+html[data-accent="oat"]        { --accent:var(--ac-oat);         --accent-hover:var(--ac-oat-h);         --accent-ink:#1D1D1F; --accent-text:var(--ac-oat-t); }
+html[data-accent="apricot"]    { --accent:var(--ac-apricot);     --accent-hover:var(--ac-apricot-h);     --accent-ink:#1D1D1F; --accent-text:var(--ac-apricot-t); }
+html[data-accent="olive"]      { --accent:var(--ac-olive);       --accent-hover:var(--ac-olive-h);       --accent-ink:#1D1D1F; --accent-text:var(--ac-olive-t); }
+html[data-accent="cashmere"]   { --accent:var(--ac-cashmere);    --accent-hover:var(--ac-cashmere-h);    --accent-ink:#1D1D1F; --accent-text:var(--ac-cashmere-t); }
+html[data-accent="cream"]      { --accent:var(--ac-cream);       --accent-hover:var(--ac-cream-h);       --accent-ink:#1D1D1F; --accent-text:var(--ac-cream-t); }
+html[data-accent="haze-purple"]{ --accent:var(--ac-haze-purple); --accent-hover:var(--ac-haze-purple-h); --accent-ink:#1D1D1F; --accent-text:var(--ac-haze-purple-t); }
+/* on dark surfaces the pale accent itself is readable as text */
+html[data-theme="dark"][data-accent]{ --accent-text:var(--accent); }
+@media (prefers-color-scheme: dark){
+  html:not([data-theme="light"])[data-accent]{ --accent-text:var(--accent); }
+}
 
 /* ---------- Settings > Appearance: accent swatches ---------- */
 .lg-accent-row{ margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-light); }
@@ -252,14 +286,19 @@ html[data-accent="brown"] { --accent: var(--ac-brown);  --accent-hover: var(--ac
   -webkit-tap-highlight-color: transparent;
   transition: transform .15s ease, box-shadow .15s ease;
 }
-.lg-sw[data-k="blue"]  { --sw: var(--ac-blue); }
-.lg-sw[data-k="purple"]{ --sw: var(--ac-purple); }
-.lg-sw[data-k="pink"]  { --sw: var(--ac-pink); }
-.lg-sw[data-k="green"] { --sw: var(--ac-green); }
-.lg-sw[data-k="brown"] { --sw: var(--ac-brown); }
+.lg-sw[data-k="lavender"]   { --sw: var(--ac-lavender); }
+.lg-sw[data-k="rose"]       { --sw: var(--ac-rose); }
+.lg-sw[data-k="sage"]       { --sw: var(--ac-sage); }
+.lg-sw[data-k="haze-blue"]  { --sw: var(--ac-haze-blue); }
+.lg-sw[data-k="oat"]        { --sw: var(--ac-oat); }
+.lg-sw[data-k="apricot"]    { --sw: var(--ac-apricot); }
+.lg-sw[data-k="olive"]      { --sw: var(--ac-olive); }
+.lg-sw[data-k="cashmere"]   { --sw: var(--ac-cashmere); }
+.lg-sw[data-k="cream"]      { --sw: var(--ac-cream); }
+.lg-sw[data-k="haze-purple"]{ --sw: var(--ac-haze-purple); }
 .lg-sw:active{ transform: scale(.92); }
-.lg-sw[aria-checked="true"]{               /* ring marker: clear, not loud */
-  box-shadow: 0 0 0 2.5px var(--bg-card), 0 0 0 4.5px var(--sw);
+.lg-sw[aria-checked="true"]{               /* ring marker: clear, not loud (deeper shade for pale colours) */
+  box-shadow: 0 0 0 2.5px var(--bg-card), 0 0 0 4.5px var(--accent-text);
 }
 
 /* ==========================================================================
