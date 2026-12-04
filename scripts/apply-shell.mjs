@@ -32,9 +32,13 @@ export function applyShell(html, root = process.cwd()) {
 
   // 3) Accent colour: tiny inline boot script as the very first thing in <head>, so the saved
   //    colour is applied before first paint (no flash of the default colour).
+  //    Keys must stay in sync with ACCENTS / LEGACY_ACCENTS in src/shell/nav-shell.js
+  //    (a value saved with the previous palette is mapped to the closest soft colour).
   const boot =
     `<script id="lg-accent-boot">(function(){try{var k=localStorage.getItem('studyhub_accent_color');` +
-    `if(/^(blue|purple|pink|green|brown)$/.test(k))document.documentElement.setAttribute('data-accent',k);}catch(e){}})();</script>`;
+    `var L={blue:'haze-blue',purple:'haze-purple',pink:'rose',green:'sage',brown:'oat'};if(L[k])k=L[k];` +
+    `if(/^(lavender|rose|sage|haze-blue|oat|apricot|olive|cashmere|cream|haze-purple)$/.test(k))` +
+    `document.documentElement.setAttribute('data-accent',k);}catch(e){}})();</script>`;
   if (html.split('<head>').length !== 2) throw new Error('apply-shell: expected exactly one <head>');
   html = html.replace('<head>', () => `<head>\n${boot}`);
   log('accent boot script added (reads studyhub_accent_color before first paint)');

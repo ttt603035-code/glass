@@ -17,6 +17,7 @@
 //  Web <-> native
 //    web -> native : window.webkit.messageHandlers.lgNative.postMessage({type:'group', group:'practice'})
 //                    {type:'ready'} (page finished starting; native answers with the real safe-area insets)
+//                    {type:'theme', color:'#D8C8D8'} (the app's accent colour; tints the system tab bar)
 //    native -> web : window.__lgShell.goNative('practice'), window.__lgSetInsets(top,right,bottom,left)
 //
 //  No Swift knowledge is needed to build this: scripts/install-native-tabs.sh wires it into the Xcode project.
@@ -57,6 +58,15 @@ final class LGTabModel: ObservableObject {
     static let shared = LGTabModel()
 
     @Published var selection: LGTab = .home
+
+    /// Accent colour chosen in the app (Settings > Appearance), as a hex string. nil = the system default (blue).
+    @Published var tintHex: String?
+
+    func setTint(_ hex: String) {
+        let h = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard h != tintHex else { return }
+        tintHex = h
+    }
 
     /// The tab the WEB side just asked for. When SwiftUI reports that same change back we must not send it to the page again.
     private var pendingFromWeb: LGTab?
@@ -186,10 +196,36 @@ final class LGScriptHandler: NSObject, WKScriptMessageHandler {
             }
         case "ready":
             LGWebStore.shared.resendInsets()
+        case "theme":
+            if let hex = body["color"] as? String {
+                LGTabModel.shared.setTint(hex)
+            }
         default:
             break
         }
         LGDiagnostics.shared.noteMessage(type: type, body: body)
+    }
+}
+
+// MARK: - Theme colour
+
+extension UIColor {
+    /// "#RRGGBB" (or "RRGGBB"); nil for anything else. Pure ASCII parsing — no scanner, no locale surprises.
+    convenience init?(lgHex: String) {
+        var s = lgHex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6 else { return nil }
+        var v: UInt32 = 0
+        var ok = true
+        for ch in s.unicodeScalars {
+            guard let d = ch.hexDigitValue, d < 16 else { ok = false; break }
+            v = v << 4 | UInt32(d)
+        }
+        guard ok else { return nil }
+        self.init(red: CGFloat((v >> 16) & 0xFF) / 255.0,
+                  green: CGFloat((v >> 8) & 0xFF) / 255.0,
+                  blue: CGFloat(v & 0xFF) / 255.0,
+                  alpha: 1.0)
     }
 }
 
@@ -259,8 +295,13 @@ struct LGWebTab: UIViewControllerRepresentable {
 struct LGTabRoot: View {
     @ObservedObject var model: LGTabModel
 
+    private var tint: Color? {
+        guard let hex = model.tintHex, let c = UIColor(lgHex: hex) else { return nil }
+        return Color(uiColor: c)
+    }
+
     var body: some View {
-        TabView(selection: $model.selection) {
+        let root = TabView(selection: $model.selection) {
             Tab(LGTab.home.title, systemImage: LGTab.home.symbol, value: LGTab.home) {
                 LGWebTab(tab: .home).ignoresSafeArea()
             }
@@ -278,6 +319,13 @@ struct LGTabRoot: View {
         .tabBarMinimizeBehavior(.never)          // the page scrolls inside an HTML element, which iOS cannot observe
         .onChange(of: model.selection) { _, newValue in
             model.selectionDidChange(newValue)
+        }
+        // The system tab bar follows the app's accent colour (sent by nav-shell.js as {type:'theme'}).
+        // Color? is a View, so a nil tint is simply an empty modifier and the system blue stays in use.
+        if let tint = tint {
+            root.tint(tint)
+        } else {
+            root
         }
     }
 }
@@ -318,7 +366,8 @@ final class LGDiagnostics {
 
     func noteMessage(type: String, body: [String: Any]) {
         guard enabled else { return }
-        messages.append("\(type):\(body["group"] ?? "")")
+        let detail = (body["group"] as? String) ?? (body["color"] as? String) ?? ""
+        messages.append("\(type):\(detail)")
     }
 
     func start(root: UIViewController) {
@@ -345,6 +394,7 @@ final class LGDiagnostics {
         let os = ProcessInfo.processInfo.operatingSystemVersion
         report["iosVersion"] = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
         report["nativeTabsActive"] = LGWebStore.shared.nativeTabsActive
+        report["tint"] = LGTabModel.shared.tintHex ?? ""
         report["messagesFromWeb"] = messages
 
         var hits: [[String: Any]] = []

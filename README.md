@@ -2,7 +2,7 @@
 
 ## 现在的架构
 ```
-LGRootViewController（Main.storyboard 初始页面，替换原来的 CAPBridgeViewController）
+LGRootViewController（SceneDelegate 里作为 rootViewController，替换原来的 CAPBridgeViewController）
  ├─ iOS 26+ ：SwiftUI TabView ← 系统标签栏（Liquid Glass 由 iOS 绘制，不是 HTML/CSS）
  │             Home / Study / Practice / Planner，每个 Tab 的内容 = 同一个 WKWebView
  └─ iOS < 26：直接显示 WKWebView，沿用 HTML 底部栏（单独的降级方案）
@@ -11,11 +11,22 @@ LGRootViewController（Main.storyboard 初始页面，替换原来的 CAPBridgeV
   网页对象、JS 状态、页面都不会重建、不会刷新。
 - 网页 → 原生：`webkit.messageHandlers.lgNative.postMessage({type:'group', group:'practice'})`
   网页里任何导航（侧边栏、子页面按钮、搜索、日历）一变，原生选中的 Tab 就跟着变。
+- 系统标签栏跟随 App 主题色：强调色或浅/深色模式一变，网页就发 `{type:'theme', color:'#RRGGBB'}`，
+  原生用 `.tint()` 套到 TabView 上（不发就是系统默认蓝色）。
 - 原生 → 网页：点系统 Tab → `window.__lgShell.goNative('practice')`，复用原来 HTML 栏用的同一个跳转函数；
   Practice / Planner 会回到你上次停留的子页面。
 - 原生把真实安全区（状态栏/灵动岛 + 系统标签栏 + Home 条）通过 `window.__lgSetInsets` 交给页面，
   页面用同一套 `--safe-*` 变量留白，所以内容不会被标签栏盖住。
 - Safari / 主屏幕网页版：没有原生标志位，行为与之前完全一致（HTML 底部栏照常）。
+
+## 主题色（强调色）
+- 设置 → 外观里可选：默认（黑色）+ 10 个柔和浅色：灰雾薰衣草 `#D8C8D8`、奶雾豆沙 `#D9BFC0`、鼠尾草绿 `#C7D3CA`、
+  雾霾蓝 `#C5D2DC`、燕麦奶茶 `#E5D4C1`、裸杏粉 `#E5D5C9`、灰调橄榄 `#D8D5C5`、羊绒灰棕 `#D8CFC5`、奶油黄 `#E9DFC3`、雾霾紫 `#CFC9DC`。
+  保存在 `localStorage['studyhub_accent_color']`；旧版 5 个颜色（blue/purple/pink/green/brown）会自动映射到最接近的新色。
+- 三个变量（`src/shell/nav-shell.css` 定义，浅色/深色通用）：
+  `--accent` 背景色本身；`--accent-ink` 压在强调色背景上的文字（浅色系用深色字）；`--accent-text` 普通背景上的强调色文字
+  （浅色模式用同色相的加深色，保证可读；深色模式就是主题色本身）。
+- 原生标签栏的 tint 用的是 `--accent-text`（浅色玻璃栏上直接用浅色会几乎看不见），网页里改一行即可换成 `--accent`。
 
 ## 我研究 Kumone 得到的结论（以及没做到的）
 - 读到：README 和各版本发布说明。iOS 26+ 用系统原生 Liquid Glass 标签栏（SwiftUI TabView）；

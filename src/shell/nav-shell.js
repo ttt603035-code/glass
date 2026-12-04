@@ -192,6 +192,18 @@
     w.__lgWrapped = true;
     window[name] = w;
   }
+  /* same idea for the light/dark mode: after it changes, the native tab bar tint must be re-sent */
+  function wrapTheme(name) {
+    var orig = window[name];
+    if (typeof orig !== 'function' || orig.__lgWrapped) return;
+    var w = function () {
+      var r;
+      try { r = orig.apply(this, arguments); } finally { safe(postTheme); }
+      return r;
+    };
+    w.__lgWrapped = true;
+    window[name] = w;
+  }
 
   /* ---------------- drawer: swipe-left to close ---------------- */
   function drawerOpen() {
@@ -260,22 +272,62 @@
   /* ---------------- accent colour (drives the existing --accent tokens via html[data-accent]) ---------------- */
   var ACCENT_KEY = 'studyhub_accent_color';           // new, independent key; studyhub_theme_mode untouched
   var ACCENTS = [
-    { k: 'default', en: 'Default (Black)', zh: '默认（黑色）' },
-    { k: 'blue',    en: 'Blue',   zh: '蓝色' },
-    { k: 'purple',  en: 'Purple', zh: '紫色' },
-    { k: 'pink',    en: 'Pink',   zh: '粉色' },
-    { k: 'green',   en: 'Green',  zh: '绿色' },
-    { k: 'brown',   en: 'Warm Brown', zh: '暖棕色' }
+    { k: 'default',     en: 'Default (Black)', zh: '默认（黑色）' },
+    { k: 'lavender',    en: 'Lavender Mist',   zh: '灰雾薰衣草' },
+    { k: 'rose',        en: 'Dusty Rose',      zh: '奶雾豆沙' },
+    { k: 'sage',        en: 'Sage Green',      zh: '鼠尾草绿' },
+    { k: 'haze-blue',   en: 'Haze Blue',       zh: '雾霾蓝' },
+    { k: 'oat',         en: 'Oat Milk Tea',    zh: '燕麦奶茶' },
+    { k: 'apricot',     en: 'Nude Apricot',    zh: '裸杏粉' },
+    { k: 'olive',       en: 'Muted Olive',     zh: '灰调橄榄' },
+    { k: 'cashmere',    en: 'Cashmere Taupe',  zh: '羊绒灰棕' },
+    { k: 'cream',       en: 'Cream Yellow',    zh: '奶油黄' },
+    { k: 'haze-purple', en: 'Haze Purple',     zh: '雾霾紫' }
   ];
+  // A choice saved with the previous palette keeps working: map it to the closest soft colour.
+  var LEGACY_ACCENTS = { blue: 'haze-blue', purple: 'haze-purple', pink: 'rose', green: 'sage', brown: 'oat' };
   function isZh() { try { return appLanguage === 'zh'; } catch (e) { return false; } }
   function getAccent() {
     var v = null;
     try { v = localStorage.getItem(ACCENT_KEY); } catch (e) { /* ignore */ }
+    if (v && LEGACY_ACCENTS[v]) {
+      v = LEGACY_ACCENTS[v];
+      try { localStorage.setItem(ACCENT_KEY, v); } catch (e) { /* ignore */ }
+    }
     return ACCENTS.some(function (a) { return a.k === v; }) ? v : 'default';
   }
   function applyAccent(k) {
     var h = document.documentElement;
     if (k && k !== 'default') h.setAttribute('data-accent', k); else h.removeAttribute('data-accent');
+    postTheme();
+  }
+
+  /* ---- theme colour -> native tab bar ---------------------------------------
+     The system TabView (iOS 26+) is drawn by iOS and cannot read CSS variables.
+     Whenever the accent or the light/dark mode changes, send the resolved colour
+     to Swift, which applies it as the tab bar tint. No-op outside the app.
+     The colour sent is --accent-text: the theme colour in dark mode, and its
+     deeper, readable shade of the same hue in light mode (a pale tint on the
+     light glass bar would make the selected tab almost invisible). To tint with
+     the raw accent in both modes, change --accent-text to --accent below. */
+  function resolvedAccent() {
+    try {
+      var probe = document.createElement('span');
+      probe.style.cssText = 'position:absolute;left:-9999px;top:-9999px;visibility:hidden;color:var(--accent-text);';
+      (document.body || document.documentElement).appendChild(probe);
+      var c = getComputedStyle(probe).color || '';
+      probe.remove();
+      var m = c.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
+      if (!m) return '';
+      return '#' + [m[1], m[2], m[3]].map(function (v) {
+        return ('0' + Math.round(parseFloat(v)).toString(16)).slice(-2);
+      }).join('').toUpperCase();
+    } catch (e) { return ''; }
+  }
+  function postTheme() {
+    if (!NATIVE) return;                       // only the app has a native tab bar to tint
+    var c = resolvedAccent();
+    if (c) postNative({ type: 'theme', color: c });
   }
   function markSwatches(k) {
     var nodes = document.querySelectorAll('.lg-sw');
@@ -316,6 +368,13 @@
       // Some modules (e.g. Review) replace #mainContent.innerHTML directly: re-attach the chip row.
       new MutationObserver(function () { if (!syncing && !document.getElementById('lgSubnav')) safe(sync); })
         .observe(main, { childList: true });
+    }
+    // Light/dark mode changes -> the native tab bar tint follows (the app's own handlers do the rest).
+    safe(function () { wrapTheme('setThemeMode'); wrapTheme('applyThemeMode'); });
+    if (window.matchMedia) {
+      try {
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { setTimeout(safe(postTheme), 0); });
+      } catch (e) { /* older WebKit */ }
     }
     window.__lgShell = { sync: sync, go: go, goNative: goNative };
     if (NATIVE) postNative({ type: 'ready' });      // Swift answers with the real safe-area insets
