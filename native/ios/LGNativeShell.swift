@@ -251,7 +251,7 @@ extension UIColor {
         guard s.count == 6 else { return nil }
         var v: UInt32 = 0
         var ok = true
-        for ch in s.unicodeScalars {
+        for ch in s {                                   // Character has hexDigitValue (Unicode.Scalar does not)
             guard let d = ch.hexDigitValue, d < 16 else { ok = false; break }
             v = v << 4 | UInt32(d)
         }
