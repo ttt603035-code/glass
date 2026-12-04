@@ -196,10 +196,11 @@ final class LGScriptHandler: NSObject, WKScriptMessageHandler {
 // MARK: - One tab's container (hosts the shared web view while its tab is visible)
 
 final class LGTabHostViewController: UIViewController {
-    let tab: LGTab
+    // NOTE: not called `tab` — iOS 18+ UIViewController already has `var tab: UITab?`, which cannot be overridden by an LGTab.
+    let lgTab: LGTab
 
     init(tab: LGTab) {
-        self.tab = tab
+        self.lgTab = tab
         super.init(nibName: nil, bundle: nil)
     }
 
