@@ -160,14 +160,16 @@ body.lg-typing .lg-nav{ transform: translateY(calc(100% + 24px)); opacity: 0; }
 }
 
 /* ==========================================================================
-   Secondary switcher (Practice / Planner / Study subjects) — Liquid Glass chip row
-   Same material as the system tab bar: strongly blurred + saturated backdrop,
-   a bright specular rim on top, a soft glow underneath and a deep soft shadow.
-   The selected chip is a tinted glass capsule in the theme colour.
+   Secondary switcher (Study subjects / Practice / Planner) — the capsule row
+   under each tab. NOT sticky: it stays where it is and scrolls out of view.
+   - App (iOS 26+): iOS draws the row itself with the system Liquid Glass material
+     (native/ios/LGNativeShell.swift, glassEffect). The rules below are only the
+     fallback for iOS < 26 and for the browser / home-screen web app.
+   - Fallback look: blurred + saturated backdrop, specular rim, soft glow, deep shadow.
    ========================================================================== */
 .lg-subnav{
-  position: sticky; top: 8px; z-index: 40;
-  display: flex; gap: 3px;
+  position: relative;                          /* not sticky: the row scrolls away with the content */
+  display: flex; gap: 2px;
   width: fit-content; max-width: 100%;
   margin: 0 0 14px;
   padding: 5px;
@@ -189,6 +191,17 @@ body.lg-typing .lg-nav{ transform: translateY(calc(100% + 24px)); opacity: 0; }
     inset 0 -8px 18px var(--glass-highlight-soft), /* glow, bottom             */
     inset 0 0 0 1px var(--glass-edge);             /* glass edge               */
 }
+/* App on iOS 26+: iOS draws this row itself with the system Liquid Glass material, right on top of
+   this box. The HTML row then only reserves the space (full width, no material, no touch). */
+.lg-subnav.lg-subnav-native{
+  width: 100%;
+  pointer-events: none;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.lg-subnav.lg-subnav-native .lg-chip{ visibility: hidden; }
 .lg-subnav::-webkit-scrollbar{ display: none; }
 .lg-chip{
   flex: 0 0 auto;
@@ -373,3 +386,25 @@ html .content{ overscroll-behavior-y: contain; }
    ========================================================================== */
 html.lg-native-tabs{ --nav-h: 0px; --nav-gap: 0px; }
 html.lg-native-tabs .lg-nav{ display: none !important; }
+
+/* ==========================================================================
+   Layout mode (Settings > Appearance > Layout):  both | fullscreen | sidebar
+   both       = sidebar + the system tab bar (default)
+   fullscreen = no sidebar: the content fills the screen
+   sidebar    = sidebar only: the native shell hides the system tab bar
+   (html[data-layout] is set by the inline boot script and lgSetLayoutMode())
+   ========================================================================== */
+html[data-layout="fullscreen"] .app,
+html[data-layout="fullscreen"] .app.sidebar-collapsed{
+  grid-template-columns: minmax(0, 1fr) !important;
+  grid-template-areas: "topbar" "content" !important;
+}
+html[data-layout="fullscreen"] .app .sidebar{ display: none !important; }
+html[data-layout="fullscreen"] #topbarSidebarToggle{ display: none !important; }
+/* tablet / desktop: the HTML bar no longer has to clear the sidebar column */
+@media (min-width: 769px){
+  html[data-layout="fullscreen"] .lg-nav{ left: var(--safe-left) !important; }
+}
+/* "sidebar only": no tab bar at all (the app hides the system one the same way) */
+html[data-layout="sidebar"]{ --nav-h: 0px; --nav-gap: 0px; }
+html[data-layout="sidebar"] .lg-nav{ display: none !important; }

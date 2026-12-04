@@ -1,11 +1,12 @@
-# Study Hub — v4：系统原生 Liquid Glass 标签栏（SwiftUI TabView）
+# Study Hub — v4：系统原生 Liquid Glass 标签栏（SwiftUI TabView）+ 原生 Liquid Glass 胶囊行
 
 ## 现在的架构
 ```
 LGRootViewController（SceneDelegate 里作为 rootViewController，替换原来的 CAPBridgeViewController）
  ├─ iOS 26+ ：SwiftUI TabView ← 系统标签栏（Liquid Glass 由 iOS 绘制，不是 HTML/CSS）
  │             Home / Study / Practice / Planner，每个 Tab 的内容 = 同一个 WKWebView
- └─ iOS < 26：直接显示 WKWebView，沿用 HTML 底部栏（单独的降级方案）
+ │             每个 Tab 容器上再叠一层 LGSubBarController ← 胶囊行（.glassEffect(.regular, in: .capsule)，系统材质）
+ └─ iOS < 26：直接显示 WKWebView，沿用 HTML 底部栏 + HTML 胶囊行（单独的降级方案）
 ```
 - 全 App 只有 1 个 CAPBridgeViewController / 1 个 WKWebView。切换 Tab 时只是把它的 view 移到新的 Tab 容器里，
   网页对象、JS 状态、页面都不会重建、不会刷新。
@@ -18,6 +19,23 @@ LGRootViewController（SceneDelegate 里作为 rootViewController，替换原来
 - 原生把真实安全区（状态栏/灵动岛 + 系统标签栏 + Home 条）通过 `window.__lgSetInsets` 交给页面，
   页面用同一套 `--safe-*` 变量留白，所以内容不会被标签栏盖住。
 - Safari / 主屏幕网页版：没有原生标志位，行为与之前完全一致（HTML 底部栏照常）。
+
+## 胶囊行（Study 学科 / Practice / Planner 的二级切换）
+- **App（iOS 26+）**：这一行由 iOS 用系统 Liquid Glass 材质绘制（SwiftUI `.glassEffect(.regular, in: .capsule)`），
+  和顶部/底部系统标签栏是同一种系统材质。网页里的 `#lgSubnav` 只留一个占位（透明、不接收点击），
+  原生行叠在它正上方；页面用 `{type:'subbar', …}` 把胶囊文字、选中项、颜色、位置告诉原生，
+  原生点击后用 `window.__lgShell.subbarTap(id)` 让网页执行和原来 HTML 胶囊完全一样的跳转。
+- **不固定**：行就在内容顶部，往下滑会跟着列表一起滚出屏幕（`position: relative`，不再是 sticky）。
+  原生行每帧跟随占位的位置，滚到内容区上沿之外就被裁掉。
+- **降级**：iOS < 26、浏览器、主屏幕网页版没有 `window.__lgGlassRow` 标志，胶囊行仍是 HTML/CSS 版本。
+- 已知限制：原生行是原生横向滚动视图，手指正好按在这一行上往上下滑时，列表不会跟着滚（按在行以外的地方照常）。
+
+## 界面布局（设置 → 外观 → 界面布局）
+- 三个选项，保存在 `localStorage['studyhub_layout_mode']`：
+  - **全屏**（`fullscreen`）：不显示侧边栏，内容铺满；顶部/底部标签栏保留。
+  - **侧边栏**（`sidebar`）：只显示侧边栏；网页发 `{type:'layout', mode:'sidebar'}`，原生隐藏系统标签栏（浏览器里隐藏 HTML 栏）。
+  - **共同显示**（`both`，默认）：侧边栏 + 标签栏，和之前一样。
+- 布局通过 `html[data-layout]` 生效（`scripts/apply-shell.mjs` 注入的启动脚本在首屏前就设好，不会闪一下）。
 
 ## 主题色（强调色）
 - 设置 → 外观里可选：默认（黑色）+ 10 个柔和浅色：灰雾薰衣草 `#D8C8D8`、奶雾豆沙 `#D9BFC0`、鼠尾草绿 `#C7D3CA`、

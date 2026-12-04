@@ -30,26 +30,29 @@ export function applyShell(html, root = process.cwd()) {
     log('web-app metas added: ' + metas.map(([n]) => n).join(', '));
   }
 
-  // 3) Accent colour: tiny inline boot script as the very first thing in <head>, so the saved
-  //    colour is applied before first paint (no flash of the default colour).
-  //    Keys must stay in sync with ACCENTS / LEGACY_ACCENTS in src/shell/nav-shell.js
+  // 3) Accent colour + layout mode: tiny inline boot script as the very first thing in <head>, so the
+  //    saved choices are applied before first paint (no flash of the default colour / layout).
+  //    Keys must stay in sync with ACCENTS / LEGACY_ACCENTS / LAYOUTS in src/shell/nav-shell.js
   //    (a value saved with the previous palette is mapped to the closest soft colour).
   const boot =
     `<script id="lg-accent-boot">(function(){try{var k=localStorage.getItem('studyhub_accent_color');` +
     `var L={blue:'haze-blue',purple:'haze-purple',pink:'rose',green:'sage',brown:'oat'};if(L[k])k=L[k];` +
     `if(/^(lavender|rose|sage|haze-blue|oat|apricot|olive|cashmere|cream|haze-purple)$/.test(k))` +
-    `document.documentElement.setAttribute('data-accent',k);}catch(e){}})();</script>`;
+    `document.documentElement.setAttribute('data-accent',k);` +
+    `var y=localStorage.getItem('studyhub_layout_mode');if(/^(both|fullscreen|sidebar)$/.test(y))` +
+    `document.documentElement.setAttribute('data-layout',y);}catch(e){}})();</script>`;
   if (html.split('<head>').length !== 2) throw new Error('apply-shell: expected exactly one <head>');
   html = html.replace('<head>', () => `<head>\n${boot}`);
-  log('accent boot script added (reads studyhub_accent_color before first paint)');
+  log('accent + layout boot script added (reads studyhub_accent_color / studyhub_layout_mode before first paint)');
 
-  // 3b) Settings > Appearance: add the accent swatch row right after the Light/Dark/System buttons.
-  //     (inside the existing template literal; falls back to '' if the shell JS is absent)
+  // 3b) Settings > Appearance: add the accent swatches and the layout buttons right after the
+  //     Light/Dark/System buttons. (inside the existing template literal; falls back to '' if the shell JS is absent)
   const appearance = /(setThemeMode\('dark'\)">[^<]*<\/button>\s*<\/div>\s*<\/div>)/;
   if (!appearance.test(html)) throw new Error('apply-shell: Appearance settings anchor not found');
   html = html.replace(appearance, (m) =>
-    m + "\n        ${typeof lgAccentPickerHTML === 'function' ? lgAccentPickerHTML() : ''}");
-  log('accent picker inserted into Settings > Appearance');
+    m + "\n        ${typeof lgAccentPickerHTML === 'function' ? lgAccentPickerHTML() : ''}" +
+        "\n        ${typeof lgLayoutPickerHTML === 'function' ? lgLayoutPickerHTML() : ''}");
+  log('accent picker + layout picker inserted into Settings > Appearance');
 
   // 4) CSS (last thing in <head>) and 5) JS (last thing in <body>)
   if (html.split('</head>').length !== 2) throw new Error('apply-shell: expected exactly one </head>');
