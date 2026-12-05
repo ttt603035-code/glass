@@ -37,6 +37,18 @@ html, body{ height: 100%; }
   .topbar{ padding-top: calc(12px + var(--safe-top)); }
 }
 
+/* ---------- Full-screen panels & bottom sheets: clear the status bar and the (system) tab bar ----------
+   The app's own fixed panels (resource detail, Study Suggest, settings, ...) sit at the very edges of the
+   web view. In the app the web view runs under the status bar and under the system tab bar; --safe-* carry
+   those real insets, so the panels turn them into padding (in a browser the values are 0 / the home bar). */
+html .rc-inspector{ padding-bottom: var(--safe-bottom); }
+html .sheet{ padding-bottom: var(--safe-bottom); }
+html .sheet.full{ padding-top: var(--safe-top); }
+/* phone: the resource detail panel is full screen, so its header (and the close button) must clear the status bar */
+@media (max-width: 768px){
+  html .rc-inspector{ padding-top: var(--safe-top); }
+}
+
 /* ---------- Sidebar: content clears the status bar and the home indicator ---------- */
 .sidebar{
   padding-top: calc(16px + var(--safe-top));
@@ -354,6 +366,10 @@ html[data-theme="dark"][data-accent]{ --accent-text:var(--accent); }
   }
   .lg-more svg{ width: 20px; height: 20px; fill: currentColor; stroke: none; }
   html .topbar .lg-more[aria-expanded="true"]{ background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
+  /* App on iOS 26+: iOS draws this button with the system Liquid Glass material on top of the web view
+     (Swift adds html.lg-glass-on once its glass button is really on screen). The page's own button stays
+     in the layout and keeps working as the fallback; it is only made invisible. */
+  html.lg-glass-on .topbar .lg-more{ opacity: 0; }
 
   /* The ORIGINAL four buttons become the popover (same elements, same handlers) */
   html .topbar .topbar-actions{

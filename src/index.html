@@ -3245,6 +3245,10 @@ img, svg, video, canvas, iframe, table, pre, code {
   .sb-scores > * {
     flex: 1 1 100%;
   }
+  /* Quiz Set / Reading Set: label + picker share the first row, + New / Rename / Delete share the next one */
+  .quizset-bar > label { flex: 0 0 auto; }
+  .quizset-bar > select { flex: 1 1 0; min-width: 0; max-width: 100%; }
+  .quizset-bar > .apple-btn { flex: 0 0 auto; min-width: 0; }
 
   #genericSheetBody [style*="min-width:160px"] {
     min-width: 0 !important;
@@ -5336,6 +5340,7 @@ html.touch-device .rc-tags-chips-wrap { position: static; top: auto !important; 
   .rc-col { min-width: 180px; max-width: 220px; }
   /* Inspector full-screen on mobile */
   .rc-inspector { width: 100vw !important; max-width: 100vw !important; border-left: none; }
+  .rc-insp-head .rc-actions-btn { width: 36px; height: 36px; background: var(--bg-elev); }   /* a real thumb target */
   .rc-insp-grid { grid-template-columns: 1fr; }
   .rc-insp-foot { padding: 8px 12px; }
   .rc-insp-foot button { flex: 1; min-height: 36px; font-size: 12px; }
@@ -8628,7 +8633,7 @@ function renderHomePage(container) {
 
       <div style="font-size:16px; color:var(--ink-secondary);">📭 No tasks this week</div>
 
-      <button class="apple-btn primary" onclick="switchModule('weekly_planner')">Go to Weekly Planner</button>
+      <button class="apple-btn primary home-start-btn" onclick="switchModule('weekly_planner')">Go to Weekly Planner</button>
 
     </div>`;
 

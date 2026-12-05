@@ -20,8 +20,10 @@
 //                    {type:'theme', color:'#D8C8D8'} (the app's accent colour; tints the system tab bar)
 //                    {type:'layout', mode:'both'|'fullscreen'|'sidebar'} (Settings > Appearance > Layout)
 //                    {type:'subbar', ...} / {type:'subbarMove', ...} (the Liquid Glass chip row: chips + geometry)
+//                    {type:'glassBtn', visible, x, y, w, h} (the Liquid Glass "⋯" button on the phone top bar)
 //    native -> web : window.__lgShell.goNative('practice'), window.__lgSetInsets(top,right,bottom,left),
 //                    window.__lgShell.subbarTap('english') (a chip in the glass row was tapped)
+//                    window.__lgShell.glassBtnTap('more') / glassBtnOn('more', true|false) (the glass "⋯" button)
 //
 //  No Swift knowledge is needed to build this: scripts/install-native-tabs.sh wires it into the Xcode project.
 //
@@ -118,7 +120,8 @@ final class LGWebStore {
     func attach(to host: UIViewController) {
         let b = bridge
         if b.parent === host {
-            LGSubBarController.shared.attach(to: host)      // keep the glass chip row on top of the web view
+            LGSubBarController.shared.attach(to: host)          // keep the glass chip row on top of the web view
+            LGGlassButtonController.shared.attach(to: host)     // ... and the glass "⋯" button
             return
         }
         if b.parent != nil {
@@ -132,6 +135,7 @@ final class LGWebStore {
         host.view.addSubview(b.view)
         b.didMove(toParent: host)
         LGSubBarController.shared.attach(to: host)
+        LGGlassButtonController.shared.attach(to: host)
         if nativeTabsActive { pushInsets(effectiveInsets(for: host)) }
     }
 
@@ -184,6 +188,20 @@ final class LGWebStore {
         webView?.evaluateJavaScript(js, completionHandler: nil)
     }
 
+    /// The user tapped the native Liquid Glass "⋯" button: toggle the page's own popover.
+    func glassButtonTap(_ id: String) {
+        let safe = id.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
+        let js = "window.__lgShell&&window.__lgShell.glassBtnTap&&window.__lgShell.glassBtnTap('\(safe)')"
+        webView?.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    /// Tell the page whether the glass button is on screen (it then hides / shows its own button).
+    func glassButtonOn(_ id: String, _ on: Bool) {
+        let safe = id.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
+        let js = "window.__lgShell&&window.__lgShell.glassBtnOn&&window.__lgShell.glassBtnOn('\(safe)',\(on ? "true" : "false"))"
+        webView?.evaluateJavaScript(js, completionHandler: nil)
+    }
+
     /// The user tapped a chip in the native Liquid Glass row: run the same handler the HTML chip would.
     func subBarTap(_ id: String) {
         let safe = id.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
@@ -207,6 +225,10 @@ final class LGBridgeViewController: CAPBridgeViewController {
         if LGSubBarController.shared.glassRowAvailable {
             // The page then keeps only a placeholder where the capsule row is and lets iOS draw the glass row.
             js += "window.__lgGlassRow=true;"
+        }
+        if LGGlassButtonController.shared.available {
+            // The page then reports where its "⋯" button is and iOS draws a system glass button on top of it.
+            js += "window.__lgGlassBtn=true;"
         }
         ucc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
@@ -234,6 +256,8 @@ final class LGScriptHandler: NSObject, WKScriptMessageHandler {
             LGSubBarController.shared.apply(body)
         case "subbarMove":
             LGSubBarController.shared.move(body)
+        case "glassBtn":
+            LGGlassButtonController.shared.apply(body)
         default:
             break
         }
@@ -486,6 +510,127 @@ final class LGSubBarController: UIViewController {
     }
 }
 
+// MARK: - Native Liquid Glass button (the phone top bar's "⋯" button)
+
+@available(iOS 26.0, *)
+final class LGGlassButtonModel: ObservableObject {
+    static let shared = LGGlassButtonModel()
+
+    @Published var dark: Bool = false    // the app's light/dark mode, so the glass matches the page
+}
+
+/// A round system Liquid Glass button. iOS draws the material; the page only says where its own button is.
+@available(iOS 26.0, *)
+struct LGGlassButtonView: View {
+    @ObservedObject var model: LGGlassButtonModel
+    let symbol: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Color.primary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)      // the system Liquid Glass material, drawn by iOS
+        .accessibilityLabel("More")
+        .environment(\.colorScheme, model.dark ? .dark : .light)
+    }
+}
+
+/// Hosts the glass button above the web view, exactly over the page's own button.
+final class LGGlassButtonController: UIViewController {
+    static let shared = LGGlassButtonController()
+
+    private let container = LGPassThroughView()
+    private var host: UIViewController?              // UIHostingController<LGGlassButtonView>, iOS 26+
+    private var rect: CGRect = .zero                 // the page's button, in page coordinates
+    private var wanted = false                       // the page's button is shown and not covered
+    private var onScreen = false
+    /// True once the SwiftUI glass button exists.
+    private(set) var available = false
+
+    override func loadView() {
+        view = container
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        view.isHidden = true
+    }
+
+    /// Creates the SwiftUI button. Only does anything on iOS 26+ (the glass APIs do not exist before).
+    func setupIfPossible() {
+        guard #available(iOS 26.0, *), host == nil else { return }
+        let h = UIHostingController(rootView: LGGlassButtonView(model: LGGlassButtonModel.shared, symbol: "ellipsis", action: {
+            LGWebStore.shared.glassButtonTap("more")
+        }))
+        h.view.backgroundColor = .clear
+        host = h
+        addChild(h)
+        view.addSubview(h.view)
+        h.didMove(toParent: self)
+        available = true
+    }
+
+    /// Re-parents the button onto the tab host that currently shows the web view (always on top of it).
+    func attach(to parent: UIViewController) {
+        guard host != nil else { return }
+        if self.parent !== parent {
+            if self.parent != nil {
+                willMove(toParent: nil)
+                view.removeFromSuperview()
+                removeFromParent()
+            }
+            parent.addChild(self)
+            parent.view.addSubview(view)
+            didMove(toParent: parent)
+        } else {
+            parent.view.bringSubviewToFront(view)
+        }
+        applyGeometry()
+    }
+
+    /// {type:'glassBtn', visible, x, y, w, h, dark}
+    func apply(_ body: [String: Any]) {
+        wanted = (body["visible"] as? NSNumber)?.boolValue ?? false
+        rect = CGRect(x: LGNum(body["x"]), y: LGNum(body["y"]), width: LGNum(body["w"]), height: LGNum(body["h"]))
+        if #available(iOS 26.0, *) {
+            let dark = (body["dark"] as? NSNumber)?.boolValue ?? false
+            let m = LGGlassButtonModel.shared
+            if m.dark != dark { m.dark = dark }
+        }
+        applyGeometry()
+    }
+
+    func applyGeometry() {
+        var on = false
+        if wanted, host != nil, rect.width >= 1, rect.height >= 1,
+           let wv = LGWebStore.shared.webView, let parentView = view.superview {
+            // Page coordinates are relative to the web view's viewport; the web view itself may sit anywhere in its tab.
+            let base = wv.convert(wv.bounds.origin, to: parentView)
+            let origin = CGPoint(x: -wv.scrollView.contentOffset.x, y: -wv.scrollView.contentOffset.y)
+            view.frame = CGRect(x: base.x + rect.minX + origin.x,
+                                y: base.y + rect.minY + origin.y,
+                                width: rect.width,
+                                height: rect.height)
+            container.touchRect = container.bounds
+            host?.view.frame = container.bounds
+            on = true
+        }
+        view.isHidden = !on
+        if on != onScreen {
+            // The page makes its own button invisible only while the glass button is really on screen.
+            onScreen = on
+            LGWebStore.shared.glassButtonOn("more", on)
+        }
+    }
+}
+
 // MARK: - One tab's container (hosts the shared web view while its tab is visible)
 
 final class LGTabHostViewController: UIViewController {
@@ -516,6 +661,7 @@ final class LGTabHostViewController: UIViewController {
         if store.bridge.parent === self {
             store.pushInsets(store.effectiveInsets(for: self))
             LGSubBarController.shared.applyGeometry()      // rotation / split view: keep the glass row on its placeholder
+            LGGlassButtonController.shared.applyGeometry()
         }
     }
 
@@ -604,6 +750,7 @@ final class LGRootViewController: UIViewController {
         if #available(iOS 26.0, *), !forceFallback {
             LGWebStore.shared.nativeTabsActive = true        // must be set before the bridge is created
             LGSubBarController.shared.setupIfPossible()       // the Liquid Glass chip row (iOS 26+); before the web view exists
+            LGGlassButtonController.shared.setupIfPossible()   // the Liquid Glass "⋯" button (iOS 26+)
             let host = UIHostingController(rootView: LGTabRoot(model: LGTabModel.shared))
             addChild(host)
             host.view.frame = view.bounds
