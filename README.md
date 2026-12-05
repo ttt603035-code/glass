@@ -26,13 +26,32 @@ LGRootViewController（SceneDelegate 里作为 rootViewController，替换原来
   原生行叠在它正上方；页面用 `{type:'subbar', …}` 把胶囊文字、选中项、颜色、位置告诉原生，
   原生点击后用 `window.__lgShell.subbarTap(id)` 让网页执行和原来 HTML 胶囊完全一样的跳转。
 - **外观和系统标签栏一致**：整行是系统玻璃胶囊；选中的那一项和系统标签栏选中的 Tab 一样——浅灰色小胶囊 + 主题色文字
-  （不再用实心主题色块）。浅色模式下玻璃带一点白色 tint，让它在近白页面上和系统标签栏一样亮。
+  （不再用实心主题色块）。材质就是系统标签栏那一种（`.regular`，不加自定义 tint）。
 - **不固定**：行就在内容顶部，往下滑会跟着列表一起滚出屏幕（`position: relative`，不再是 sticky）。
   原生行每帧跟随占位的位置，滚到内容区上沿之外就被裁掉。
 - **不挡弹窗**：原生行画在整个网页之上，所以页面打开任何面板/弹窗（设置、Colours 取色器、Review 详情等）盖住这一行时，
   网页会通知原生把玻璃行隐藏，关掉面板后自动恢复（`elementsFromPoint` 检查，不靠类名白名单）。
 - **降级**：iOS < 26、浏览器、主屏幕网页版没有 `window.__lgGlassRow` 标志，胶囊行仍是 HTML/CSS 版本（选中样式同样改成灰色胶囊 + 主题色文字）。
 - 已知限制：原生行是原生横向滚动视图，手指正好按在这一行上往上下滑时，列表不会跟着滚（按在行以外的地方照常）。
+
+## 液态玻璃「⋯」按钮（手机顶栏）
+- **App（iOS 26+）**：手机顶栏右上角的 `⋯`（`#lgMoreBtn`，由 `nav-shell.js` 生成）由 iOS 用系统 Liquid Glass 画在网页之上
+  （`LGGlassButtonController` / `LGGlassButtonView`，`.glassEffect(.regular.interactive(), in: .circle)`）。
+  网页发 `{type:'glassBtn', visible, x, y, w, h, dark}` 告诉原生按钮在哪；原生回 `glassBtnOn('more', true|false)`，
+  网页只在玻璃按钮**真的在屏幕上**时才把自己的按钮变成透明（`html.lg-glass-on`，`opacity: 0`，仍然占位、仍然能点）。
+  点玻璃按钮 → `glassBtnTap('more')` → 网页切换原来的弹出菜单。按钮被遮住（抽屉遮罩、弹窗）或没显示（iPad）时玻璃按钮自动让开。
+- **降级**：没有 `window.__lgGlassBtn` 标志时就是原来的 HTML 按钮。
+
+## 安全区域（状态栏 / 系统标签栏）
+- 原生壳把真实的 inset（状态栏/灵动岛 + 系统标签栏）写进 `--safe-top/right/bottom/left`（`window.__lgSetInsets`）。
+- 网页自己的固定面板原先贴到屏幕最边上，在 App 里会被状态栏和标签栏盖住：
+  - 资源详情（`.rc-inspector`）：手机上顶部留出状态栏的高度（关闭按钮不再落在状态栏/控制中心手势区里点不到），底部留出标签栏的高度；
+  - 所有底部面板（`.sheet`：Study Suggest、设置等）：底部留出标签栏的高度，最后一行不再被标签栏挡住。
+- 浏览器里这些值是 0（或主屏幕网页版的真实 inset），不影响桌面/普通网页的显示。
+
+## 手机上的几个布局修正（`src/index.html`）
+- Quiz Hub / Reading 的 `Quiz Set` 一行：手机上原来每个子元素各占一整行；现在「标签 + 下拉框」一行，`+ New / Rename / Delete` 三个按钮共用下一行。
+- Home 的 `Go to Weekly Planner`：手机上的通用 `.apple-btn` 规则把它拉成了竖着的长椭圆；加上 `home-start-btn` 后和 iPad 一样是正常胶囊按钮。
 
 ## 界面布局（设置 → 外观 → 界面布局）
 - 三个选项，保存在 `localStorage['studyhub_layout_mode']`：

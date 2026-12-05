@@ -44,6 +44,9 @@
      when Swift says it could create that view (window.__lgGlassRow, set at document start on iOS 26+).
      If the flag is missing the HTML row below is shown as usual. */
   var GLASS_ROW = NATIVE && !!window.__lgGlassRow;
+  /* The phone top bar's "⋯" button can be drawn by iOS with the system Liquid Glass material too
+     (window.__lgGlassBtn, set at document start on iOS 26+). */
+  var GLASS_BTN = NATIVE && !!window.__lgGlassBtn;
   var lastPosted = null;
   function postNative(msg) {
     try { window.webkit.messageHandlers.lgNative.postMessage(msg); } catch (e) { /* not in the app */ }
@@ -55,6 +58,7 @@
     st.setProperty('--safe-right', (+r || 0) + 'px');
     st.setProperty('--safe-bottom', (+b || 0) + 'px');
     st.setProperty('--safe-left', (+l || 0) + 'px');
+    setTimeout(function () { safe(reportSubBar); safe(reportGlassBtn); }, 0);   // the panels and the top bar moved
   };
 
   function safe(fn) { try { return fn(); } catch (e) { console.warn('[nav-shell]', e); } }
@@ -243,7 +247,7 @@
     try {
       new MutationObserver(function () {
         if (coverRaf) return;
-        coverRaf = requestAnimationFrame(function () { coverRaf = 0; safe(reportSubBar); });
+        coverRaf = requestAnimationFrame(function () { coverRaf = 0; safe(reportSubBar); safe(reportGlassBtn); });
       }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'open', 'hidden'] });
     } catch (e) { /* ignore */ }
   }
@@ -291,6 +295,56 @@
     for (var i = 0; i < curChips.length; i++) if (curChips[i].id === id) { safe(curChips[i].run); return; }
   }
 
+  /* ---------------- native Liquid Glass "⋯" button (phone top bar; app, iOS 26+) ----------------
+     The page keeps its own button (layout, popover logic, fallback). It tells Swift where the button is;
+     Swift puts a system glass button on top of it and answers: "mine is on screen" -> the page's button
+     becomes invisible (opacity 0, still measurable and still working). A tap on the glass button comes
+     back here. Whenever the page's button is not shown or is covered, the glass button steps aside. */
+  var lastGlass = { visible: false };
+  function glassBtnCovered(el, b) {
+    if (!document.elementsFromPoint || !topbarEl) return false;
+    var vw = window.innerWidth || 0, vh = window.innerHeight || 0;
+    var cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+    if (cx < 0 || cy < 0 || cx >= vw || cy >= vh) return true;            // off screen
+    var stack = document.elementsFromPoint(cx, cy);
+    for (var i = 0; i < stack.length; i++) {
+      var n = stack[i];
+      if (n === el || topbarEl.contains(n)) return false;                 // the button itself, or the top bar it lives in
+      if (n.contains(topbarEl)) continue;                                 // an ancestor of the top bar
+      return true;                                                        // something else is on top (scrim, sheet, drawer)
+    }
+    return true;
+  }
+  function reportGlassBtn() {
+    if (!GLASS_BTN) return;
+    var el = document.getElementById('lgMoreBtn'), r = null;
+    if (el && getComputedStyle(el).display !== 'none') {
+      var b = el.getBoundingClientRect();
+      if (b.width > 0 && b.height > 0 && !glassBtnCovered(el, b)) r = b;
+    }
+    if (!r) {
+      if (lastGlass.visible !== false) { lastGlass = { visible: false }; postNative({ type: 'glassBtn', visible: false }); }
+      return;
+    }
+    var dark = isDarkNow();
+    var key = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), dark].join('|');
+    if (key !== lastGlass.key) {
+      lastGlass = { key: key, visible: true };
+      postNative({ type: 'glassBtn', visible: true, x: r.left, y: r.top, w: r.width, h: r.height, dark: dark });
+    }
+  }
+  function scheduleGlassBtnReport() {
+    setTimeout(function () { safe(reportGlassBtn); }, 60);
+    setTimeout(function () { safe(reportGlassBtn); }, 360);
+  }
+  function glassBtnTap(id) {
+    if (id === 'more') { safe(function () { setMore(!moreOpen()); }); return; }
+    var el = document.getElementById(id); if (el) el.click();
+  }
+  function glassBtnOn(id, on) {
+    if (id === 'more') document.documentElement.classList.toggle('lg-glass-on', !!on);
+  }
+
   /* ---------------- state sync ---------------- */
   function sync() {
     if (syncing) return;
@@ -306,6 +360,7 @@
         ORDER.forEach(function (k) { tabs[k].setAttribute('aria-current', k === g ? 'page' : 'false'); });
       }
       syncSubnav(g, cur);
+      safe(reportGlassBtn);                              // the top bar may have been re-rendered
     } finally { syncing = false; }
   }
 
@@ -506,6 +561,7 @@
     if (!NATIVE) return;
     postNative({ type: 'layout', mode: getLayoutMode() });
     safe(reportSubBar);
+    safe(reportGlassBtn);
   }
   function markSwatches(k) {
     var nodes = document.querySelectorAll('.lg-sw');
@@ -635,7 +691,17 @@
       if (toggleBtn) toggleBtn.addEventListener('click', scheduleSubBarReport);
       watchCover();                                                // sheets / dialogs open and close without any layout change
     }
-    window.__lgShell = { sync: sync, go: go, goNative: goNative, subbarTap: subbarTap };
+    if (GLASS_BTN) {
+      // the glass "⋯" button must stay on top of the page's own button: report after every layout change
+      safe(reportGlassBtn);
+      setTimeout(function () { safe(reportGlassBtn); }, 300);
+      window.addEventListener('resize', scheduleGlassBtnReport);
+      window.addEventListener('orientationchange', scheduleGlassBtnReport);
+      if (window.ResizeObserver && moreBtn) {
+        try { new ResizeObserver(function () { safe(reportGlassBtn); }).observe(moreBtn); } catch (e) { /* ignore */ }
+      }
+    }
+    window.__lgShell = { sync: sync, go: go, goNative: goNative, subbarTap: subbarTap, glassBtnTap: glassBtnTap, glassBtnOn: glassBtnOn };
     if (NATIVE) postNative({ type: 'ready' });      // Swift answers with the real safe-area insets
     safe(sync);
   }
